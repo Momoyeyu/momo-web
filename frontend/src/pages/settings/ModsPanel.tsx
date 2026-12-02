@@ -15,13 +15,13 @@ import IconButton from '../../ui/IconButton';
 import DialogBackButton from '../../ui/DialogBackButton';
 import Modal from '../../ui/Modal';
 import Switch from '../../ui/Switch';
-import OfficialPlugins from './OfficialPlugins';
+import QQSettings from './QQSettings';
 import MinecraftCompanion from './MinecraftCompanion';
 import RetiredSocialRecords from './RetiredSocialRecords';
 
 type OfficialMod = {id:string; name:string; version:string; compatible:boolean};
 type LibraryView = 'installed' | 'catalog';
-type Selection = {id:string; mode:'manage'|'install'|'remove'} | {mode:'local'; file?:File};
+type Selection = {id:string; mode:'configure'|'details'|'install'|'remove'} | {mode:'local'; file?:File};
 
 export default function ModsPanel(){
   const t=useT(), mods=useMods(), file=useRef<HTMLInputElement>(null);
@@ -64,7 +64,8 @@ export default function ModsPanel(){
   }
   function closeLibrary(){if(!working.current)setManager(false);}
   function open(next:Selection|null){if(!working.current){setError('');select(next);}}
-  async function run(url:string, init:RequestInit, next:Selection|null){
+  const closeSelection=()=>open(null);
+  async function run(url:string, init:RequestInit){
     if(working.current)return;
     working.current=true;setBusy(true);setError('');
     try{
@@ -86,9 +87,9 @@ export default function ModsPanel(){
         applyModChange(record.id,record);
         if(init.method==='POST')showView('installed');
       }
-      select(next);
+      select(null);
       try{await refreshMods();}
-      catch{select(null);setError('listError');return;}
+      catch{setError('listError');return;}
       await refreshActivities().catch(()=>{});
     }catch{setError('actionError');}
     finally{working.current=false;setBusy(false);}
@@ -97,7 +98,7 @@ export default function ModsPanel(){
     return <Button className="config-action" size="sm" variant="ghost" disabled={disabled||busy} onClick={onClick}>{code(label)}</Button>;
   }
   function setEnabled(mod: InstalledMod, enabled: boolean) {
-    void run('/api/mods/'+mod.id, jsonInit('PATCH', {enabled}), selection);
+    void run('/api/mods/'+mod.id, jsonInit('PATCH', {enabled}));
   }
   const candidate=selection && 'id' in selection ? catalog?.find(mod=>mod.id===selection.id) : undefined;
   const name=item?.name??candidate?.name??'';
@@ -135,9 +136,14 @@ export default function ModsPanel(){
         </FieldRow>}
         {matches.slice(paging.page*5,paging.page*5+5).map(mod=><FieldRow key={mod.id} label={mod.name}>
           {'enabled' in mod ? <Cluster className="mod-row-actions" wrap={false}>
+            {mod.runtimeError&&<IconButton icon="warning" label={t('modManager.retryStopName',{name:mod.name})}
+              tip={code('runtimeError')} disabled={busy} onClick={()=>setEnabled(mod,false)}/>}
             <Switch title={mod.name} on={mod.enabled} disabled={busy} onChange={enabled=>setEnabled(mod,enabled)}/>
-            <IconButton icon="gear" label={t('modManager.configureName',{name:mod.name})}
-              tip={code('configure')} disabled={busy} onClick={()=>open({id:mod.id,mode:'manage'})}/>
+            {mod.kind==='content' ? <IconButton icon="backlog" label={t('modManager.detailsName',{name:mod.name})}
+              tip={code('details')} disabled={busy} onClick={()=>open({id:mod.id,mode:'details'})}/>
+            : <IconButton icon="gear" label={t('modManager.configureName',{name:mod.name})}
+              tip={code(mod.enabled?'configure':'enableToConfigure')} disabled={busy||!mod.enabled}
+              onClick={()=>open({id:mod.id,mode:'configure'})}/>}
             <IconButton icon="trash" label={t('modManager.removeName',{name:mod.name})}
               tip={code('removeIcon')} danger disabled={busy} onClick={()=>open({id:mod.id,mode:'remove'})}/>
           </Cluster> : <>
@@ -152,12 +158,15 @@ export default function ModsPanel(){
     {history && <RetiredSocialRecords records={retired} onClose={() => setHistory(false)} onChanged={setRetired}/>}
     {selection?.mode === 'remove' && <Confirm title={code('remove')} subject={name}
       message={code('removeHint')} error={error ? code(error) : undefined} danger busy={busy}
-      confirmLabel={code('remove')} onCancel={() => open(null)}
-      onConfirm={() => void run('/api/mods/' + selection.id, {method:'DELETE'}, null)}/>}
-    {selection&&selection.mode!=='remove'&&<Modal label={selection.mode==='local'?code('import'):name} onClose={()=>open(null)} className="extension-modal">
+      confirmLabel={code('remove')} onCancel={closeSelection}
+      onConfirm={() => void run('/api/mods/' + selection.id, {method:'DELETE'})}/>}
+    {selection?.mode==='configure'&&item?.enabled&&(item.id==='momo.qq'
+      ? <QQSettings onClose={closeSelection}/>
+      : item.id==='momo.minecraft'&&<MinecraftCompanion mode="settings" packageVersion={item.version} onDismiss={closeSelection}/>)}
+    {selection&&selection.mode!=='remove'&&selection.mode!=='configure'&&<Modal label={selection.mode==='local'?code('import'):name} onClose={closeSelection} className="extension-modal">
       <div className="extension-detail">
       <header className="settings-dialog-heading mod-dialog-heading">
-        <DialogBackButton onClick={()=>open(null)} disabled={busy}/>
+        <DialogBackButton onClick={closeSelection} disabled={busy}/>
         <h3>{selection.mode==='local'?code('import'):name}</h3>
       </header>
       {selection.mode==='local' ? <>
@@ -169,18 +178,14 @@ export default function ModsPanel(){
         {selection.file ? <><p>{selection.file.name}</p>{button('import',()=>{
           if(!selection.file)return;
           const data=new FormData();data.append('file',selection.file);
-          void run('/api/mods',{method:'POST',body:data},null);
+          void run('/api/mods',{method:'POST',body:data});
         })}</> : button('import',()=>file.current?.click())}
       </>
       : selection.mode==='install' ? <><p>{code('officialHint')}</p>
-        {button('install',()=>void run('/api/mods/official/'+selection.id,{method:'POST'},{id:selection.id,mode:'manage'}))}</>
-      : item && <><p>{item.version} · {code(item.enabled?'enabled':'disabled')}</p>
+        {button('install',()=>void run('/api/mods/official/'+selection.id,{method:'POST'}))}</>
+      : item && <><p>{item.version}</p>
         <p>{code(item.source==='official'?'officialSource':'localSource')} · {(item.platforms??[]).map(platform=>platform==='*'?code('allPlatforms'):platform).join(', ')}</p>
-        <div className="extension-detail-actions">{button(item.enabled?'disable':'enable',()=>setEnabled(item,!item.enabled))}</div>
-        {item.runtimeError && <p role="alert">{code('runtimeError')} {button('retry',()=>void run('/api/mods/'+item.id,jsonInit('PATCH',{enabled:false}),selection))}</p>}
-        {item.enabled&&item.id==='momo.qq'&&<OfficialPlugins/>}
-        {item.enabled&&item.id==='momo.minecraft'&&<MinecraftCompanion packageVersion={item.version}/>}
-        {item.kind==='content'&&item.resources.map(r=><p key={r.path}>{code(r.type)} · {r.path}</p>)}
+        {item.resources.map(r=><p key={r.path}>{code(r.type)} · {r.path}</p>)}
       </>}
       {error&&<p role="alert">{code(error)}</p>}
       </div>

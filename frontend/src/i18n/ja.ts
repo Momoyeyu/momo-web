@@ -343,8 +343,12 @@ export const ja: Dict = {
   },
   modManager: {
     configureName: "{name} を設定",
+    detailsName: "{name} の詳細を見る",
+    retryStopName: "{name} の停止を再試行",
     removeName: "{name} をアンインストール",
     configure: "設定",
+    details: "詳細",
+    enableToConfigure: "有効化すると設定できます",
     removeIcon: "アンインストール",
     library: "Mod ライブラリ",
     manageLibrary: "Mod を管理",

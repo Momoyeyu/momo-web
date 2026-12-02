@@ -1,4 +1,4 @@
-import {mockEnabledMod,openModLibrary,openModManager} from './mod-fixtures';
+import {mockEnabledMod,openModLibrary,openModSettings} from './mod-fixtures';
 import {test,expect} from './fixtures';
 import {bootChat,openExtensionTab,waitForChatReady} from './helpers';
 
@@ -9,7 +9,7 @@ test('cold routes stay dormant until Boot, including settings and a direct chat 
   await openExtensionTab(page,'插件');
   await expect(page.locator('#config-customize').getByRole('button',{name:'管理模组',exact:true})).toBeVisible();
   await expect(page.locator('#config-customize .customize-library')).not.toContainText(/QQ|Minecraft/);
-  await expect(page.locator('.social-card')).toHaveCount(0);
+  await expect(page.getByRole('dialog',{name:'QQ 账号设置',exact:true})).toHaveCount(0);
   expect((await (await request.get('/api/meeting')).json()).activation).toBe('dormant');
   await page.getByRole('button',{name:'返回',exact:true}).click();
   await bootChat(page);
@@ -31,13 +31,8 @@ test('QQ account settings offer managed sign-in only and enforce an empty allowl
   expect(original.map(account=>account.provider)).toEqual(['qq']);
   expect(original.every(account=>account.allowlistEnabled===false)).toBe(true);
   try{
-    await openModManager(page,'QQ');
-    const cards=page.locator('.official-plugins .social-card');
-    await expect(cards).toHaveCount(1);
-    await expect(cards.getByRole('heading',{name:'QQ',exact:true})).toBeVisible();
-    await cards.first().getByRole('button',{name:'配置'}).click();
-    const dialog=page.getByRole('dialog',{name:'QQ 账号设置'});
-    await expect(dialog).toBeVisible();
+    const dialog=await openModSettings(page,'QQ');
+    await expect(dialog.getByRole('heading',{name:'QQ',exact:true})).toBeVisible();
     await expect(dialog.locator('input[type="password"]')).toHaveCount(0);
     await expect(dialog.locator('input[placeholder^="ws:"]')).toHaveCount(0);
     await expect(dialog.getByText('高级连接（兼容旧桥接）',{exact:true})).toHaveCount(0);
@@ -78,12 +73,13 @@ test('QQ account settings offer managed sign-in only and enforce an empty allowl
     await page.screenshot({path:info.outputPath('qq-allowlist-validated.png')});
     await dialog.getByRole('button',{name:'返回',exact:true}).click();
     await expect(dialog).toHaveCount(0);
+    const library=await openModLibrary(page);
+    await expect(library.getByRole('button',{name:'配置 QQ',exact:true})).toBeFocused();
     const saved=(await (await request.get('/api/social/accounts')).json()).accounts;
     expect(saved.find((item:{provider:string})=>item.provider==='qq').allowlistEnabled).toBe(true);
     expect(saved.find((item:{provider:string})=>item.provider==='qq').allowlist).toEqual([]);
     for(const key of ['endpoint','token','hasCredential'])expect(saved[0]).not.toHaveProperty(key);
-    await cards.last().getByRole('button',{name:'配置'}).click();
-    await expect(dialog).toBeVisible();
+    await openModSettings(page,'QQ');
     await dialog.getByRole('tab',{name:'记录'}).click();
     await expect(dialog.getByText('还没有执行记录。')).toBeVisible();
   }finally{
@@ -152,7 +148,7 @@ test('retired unknown operations require confirming the old executor stopped bef
   await expect(library).toBeVisible();
   await expect(library.getByRole('button',{name:'历史待处理',exact:true})).toHaveCount(0);
   expect(closedBodies).toEqual([{commandId:'retired-unknown-command',executorStopped:true},{commandId:'retired-unknown-command',executorStopped:true},{commandId:'retired-unknown-command',executorStopped:true}]);
-  await openModManager(page,'QQ');
+  const settings=await openModSettings(page,'QQ');
   expect(retiredProviderRequests).toEqual([]);
-  await expect(page.locator('.official-plugins .social-card')).toHaveCount(1);
+  await expect(settings.getByRole('heading',{name:'QQ',exact:true})).toBeVisible();
 });

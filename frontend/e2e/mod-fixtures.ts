@@ -18,13 +18,13 @@ export async function openModLibrary(page: Page) {
   return library;
 }
 
-export async function openModManager(page: Page, name: 'QQ'|'Minecraft') {
-  const dialog = page.getByRole('dialog', {name, exact:true});
+export async function openModSettings(page: Page, name: 'QQ'|'Minecraft') {
+  const dialog = page.getByRole('dialog', {name:name==='QQ'?'QQ 账号设置':'Minecraft 陪玩', exact:true});
   if (!await dialog.isVisible()) {
     const library=await openModLibrary(page);
     const row = library.locator('.opt-row').filter({has:page.getByText(name, {exact:true})});
     await row.getByRole('button', {name:'配置 '+name, exact:true}).click();
   }
-  await expect(dialog.getByRole('button', {name:'停用模组', exact:true})).toBeVisible();
+  await expect(dialog).toBeVisible();
   return dialog;
 }

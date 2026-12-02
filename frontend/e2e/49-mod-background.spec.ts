@@ -23,22 +23,19 @@ test('room restores built-in lighting as soon as a background is disabled and a 
     }else await route.fulfill({contentType:'image/png',body:png});
   });
   const library=await openModLibrary(page);
-  await library.locator('.opt-row').filter({hasText:'Fixture room'}).getByRole('button',{name:'配置 Fixture room'}).click();
-  const dialog=page.getByRole('dialog',{name:'Fixture room'});
   const art=page.locator('[data-mod-background]');
-  const enable=dialog.getByRole('button',{name:'启用模组'});
-  const disable=dialog.getByRole('button',{name:'停用模组'});
-  await enable.click();await expect(art).toHaveCount(1);
+  const toggle=library.getByRole('switch',{name:'Fixture room',exact:true});
+  await toggle.click();await expect(art).toHaveCount(1);
   const original=await art.evaluate(el=>getComputedStyle(el).backgroundImage);
-  await disable.click();await expect(art).toHaveCount(0);
-  await enable.click();
+  await toggle.click();await expect(art).toHaveCount(0);
+  await toggle.click();
   await expect.poll(()=>Boolean(release)).toBe(true);
   await expect(art).toHaveCount(0);
   const result=page.waitForResponse(response=>response.url().endsWith(url));
   release!();await result;
   await expect(page.locator('.room-lighting').first()).toBeAttached();
   await expect(art).toHaveCount(0);
-  await disable.click();await enable.click();await expect(art).toHaveCount(1);
+  await toggle.click();await toggle.click();await expect(art).toHaveCount(1);
   expect(await art.evaluate(el=>getComputedStyle(el).backgroundImage)).not.toBe(original);
 });
 
@@ -53,8 +50,7 @@ test('a confirmed disable withdraws the background even if the following catalog
   const library=await openModLibrary(page);
   const art=page.locator('[data-mod-background]');
   await expect(art).toHaveCount(1);
-  await library.locator('.opt-row').filter({hasText:'Fixture room'}).getByRole('button',{name:'配置 Fixture room'}).click();
-  await page.getByRole('dialog',{name:'Fixture room'}).getByRole('button',{name:'停用模组'}).click();
+  await library.getByRole('switch',{name:'Fixture room',exact:true}).click();
   await expect(library.getByRole('alert')).toBeVisible();
   await expect(art).toHaveCount(0);
 });
@@ -73,8 +69,7 @@ test('an open companion window follows a confirmed background change in settings
     const art=companion.locator('[data-mod-background]');
     await expect(art).toHaveCount(1);
     const library=await openModLibrary(page);
-    await library.locator('.opt-row').filter({hasText:'Fixture room'}).getByRole('button',{name:'配置 Fixture room'}).click();
-    await page.getByRole('dialog',{name:'Fixture room'}).getByRole('button',{name:'停用模组'}).click();
+    await library.getByRole('switch',{name:'Fixture room',exact:true}).click();
     await expect(art).toHaveCount(0);
   }finally{await companion.close();}
 });

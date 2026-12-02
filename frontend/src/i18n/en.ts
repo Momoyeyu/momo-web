@@ -343,8 +343,12 @@ export const en: Dict = {
   },
   modManager: {
     configureName: "Configure {name}",
+    detailsName: "View {name} details",
+    retryStopName: "Retry stopping {name}",
     removeName: "Uninstall {name}",
     configure: "Configure",
+    details: "Details",
+    enableToConfigure: "Enable to configure",
     removeIcon: "Uninstall",
     library: "Mod library",
     manageLibrary: "Manage mods",

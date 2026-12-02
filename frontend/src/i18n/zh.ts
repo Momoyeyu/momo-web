@@ -345,8 +345,12 @@ export const zh = {
   },
   modManager: {
     configureName: "配置 {name}",
+    detailsName: "查看 {name} 详情",
+    retryStopName: "重试停止 {name}",
     removeName: "卸载 {name}",
     configure: "配置",
+    details: "详情",
+    enableToConfigure: "启用后可配置",
     removeIcon: "卸载",
     library: "模组库",
     manageLibrary: "管理模组",

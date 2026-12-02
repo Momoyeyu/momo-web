@@ -1,7 +1,7 @@
 import {test,expect} from './fixtures';
-import {openModLibrary} from './mod-fixtures';
+import {openModLibrary,openModSettings} from './mod-fixtures';
 test.beforeEach(()=>test.skip(process.env.MOMO_OFFICIAL_MOD_SMOKE!=='1'||process.platform!=='darwin','Requires the official GitHub release and a disposable profile.'));
-for(const [name,id] of [['QQ','momo.qq'],['Minecraft','momo.minecraft']])test('real signed catalog '+name, async ({page,request})=>{
+for(const [name,id] of [['QQ','momo.qq'],['Minecraft','momo.minecraft']] as const)test('real signed catalog '+name, async ({page,request})=>{
  test.setTimeout(200000);
  const library=await openModLibrary(page);
  await library.getByRole('button',{name:'获取模组',exact:true}).click();
@@ -9,14 +9,18 @@ for(const [name,id] of [['QQ','momo.qq'],['Minecraft','momo.minecraft']])test('r
  await b.click();
  const dialog=page.getByRole('dialog',{name,exact:true});
  await dialog.getByRole('button',{name:'安装模组'}).click();
- await expect(dialog.getByRole('button',{name:'启用模组'})).toBeVisible({timeout:120000});
- await dialog.getByRole('button',{name:'启用模组'}).click();
- await expect(dialog.getByRole('button',{name:'停用模组'})).toBeVisible({timeout:60000});
- const cfg=dialog.getByRole('button',{name:'配置',exact:true});
- await expect(cfg).toBeVisible({timeout:15000});
- await dialog.getByRole('button',{name:'停用模组'}).click();
- await expect(dialog.getByRole('button',{name:'启用模组'})).toBeVisible();
- await dialog.getByRole('button',{name:'返回',exact:true}).click();
+ const toggle=library.getByRole('switch',{name,exact:true});
+ const configure=library.getByRole('button',{name:'配置 '+name,exact:true});
+ await expect(toggle).toHaveAttribute('aria-checked','false',{timeout:120000});
+ await expect(configure).toBeDisabled();
+ await toggle.click();
+ await expect(toggle).toHaveAttribute('aria-checked','true',{timeout:60000});
+ const settings=await openModSettings(page,name);
+ await expect(settings.getByRole('heading',{name:name==='QQ'?'登录 QQ':'Minecraft 陪玩',exact:true})).toBeVisible();
+ await settings.getByRole('button',{name:'返回',exact:true}).click();
+ await expect(configure).toBeFocused();
+ await toggle.click();
+ await expect(toggle).toHaveAttribute('aria-checked','false');
  await library.getByRole('button',{name:'卸载 '+name,exact:true}).click();
  await page.getByRole('dialog',{name:'卸载模组',exact:true}).getByRole('button',{name:'卸载模组',exact:true}).click();
  await expect.poll(async()=> (await(await request.get('/api/mods')).json()).mods.some((m:{id:string})=>m.id===id)).toBe(false);

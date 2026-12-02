@@ -8,7 +8,6 @@ import {useActivities} from '../../services/extensionActivities';
 import {meetingIdentity,meetingSnapshot,subscribeMeeting} from '../../services/meetingClient';
 import {desktopWindowAvailable} from '../../services/desktopWindow';
 import {navigate} from '../../router';
-import ExtensionCard from './ExtensionCard';
 import Button from '../../ui/Button';
 import DialogBackButton from '../../ui/DialogBackButton';
 import FieldRow from '../../ui/FieldRow';
@@ -18,9 +17,12 @@ import Select from '../../ui/Select';
 import Switch from '../../ui/Switch';
 
 type Session={id:string;pid:number;world:string;account:string;playerName:string;worldName?:string;ready:boolean};
-export default function MinecraftCompanion({mode='settings',onDismiss,packageVersion}:{mode?:'settings'|'activity';onDismiss?:()=>void;packageVersion?:string}){
+type CompanionProps =
+ | {mode:'settings';onDismiss:()=>void;packageVersion:string}
+ | {mode:'activity';onDismiss?:()=>void;packageVersion?:never};
+export default function MinecraftCompanion({mode,onDismiss,packageVersion}:CompanionProps){
  const t=useT(),enabled=useActivities().minecraft,meeting=useSyncExternalStore(subscribeMeeting,meetingSnapshot);
- const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(false),[active,setActive]=useState(false);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(false),[active,setActive]=useState(false);
  const [sessions,setSessions]=useState<Session[]>([]),[selected,setSelected]=useState(''),[path,setPath]=useState('');
  const [installOpen,setInstallOpen]=useState(false),[choosing,setChoosing]=useState(false);
  const [installState,setInstallState]=useState<'idle'|'working'|'failed'>('idle');
@@ -95,13 +97,14 @@ export default function MinecraftCompanion({mode='settings',onDismiss,packageVer
   finally {installLock.current=false;}
  }
  function closeInstaller() {if(!installLock.current)setInstallOpen(false);}
+ function closeSettings() {if(!installLock.current)onDismiss?.();}
  const evidence=game?.goalEvidence?.at(-1);
  const evidenceSkill=evidence?.placed?.length?'build':evidence?.gains?.length?(evidence.skill==='craft'?'craft':'gather'):evidence?.mined?.length?'mine':'attack';
  const evidenceRows=evidence?.placed?.length?evidence.placed:evidence?.gains?.length?evidence.gains:evidence?.mined||[];
  const evidenceCount=evidenceRows.reduce((total,item)=>total+item.count,0)||(evidence?.defeated||0);
  const body=<div className="extension-detail">
   <header className={`extension-detail-header${mode==='settings'?' settings-dialog-heading':''}`}>
-   {mode==='settings'&&<DialogBackButton disabled={choosing} onClick={()=>{if(!installLock.current)setOpen(false);}}/>}
+   {mode==='settings'&&<DialogBackButton disabled={choosing} onClick={closeSettings}/>}
    <div><h3>{t('minecraft.title')}</h3><span className="extension-detail-status">{t(active?'minecraft.running':'minecraft.stopped')}</span></div>
    {mode!=='settings'&&onDismiss&&<button type="button" className="icon-btn" aria-label={t('minecraft.dismiss')} onClick={onDismiss}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button>}
   </header>
@@ -139,9 +142,9 @@ export default function MinecraftCompanion({mode='settings',onDismiss,packageVer
   {error&&<p role="alert" className="extension-detail-notice">{t('minecraft.error')}</p>}
  </div>;
  if(mode==='activity')return body;
- return <ExtensionCard id="minecraft" title={t('minecraft.title')} status={t(active?'minecraft.running':'minecraft.stopped')} onConfigure={()=>setOpen(true)}>
-  {open&&<Modal className="extension-modal" label={t('minecraft.title')} onClose={()=>{if(!installLock.current)setOpen(false);}}>{body}</Modal>}
-  {open&&installOpen&&<Modal className="confirm-box minecraft-install-confirm" label={t('minecraft.install')} onClose={closeInstaller}>
+ return <>
+  <Modal className="extension-modal" label={t('minecraft.title')} onClose={closeSettings}>{body}</Modal>
+  {installOpen&&<Modal className="confirm-box minecraft-install-confirm" label={t('minecraft.install')} onClose={closeInstaller}>
    <h2 className="confirm-title">{t('minecraft.install')}</h2>
    {pickFolder&&path ? <p className="confirm-subject">{path}</p> :
     <FieldRow label={t('minecraft.instancePath')}><input value={path} aria-label={t('minecraft.instancePath')}
@@ -154,5 +157,5 @@ export default function MinecraftCompanion({mode='settings',onDismiss,packageVer
     <Button disabled={!path.trim()||installState==='working'} onClick={()=>void installCompanion()}>{t(installState==='working'?'config.loading':'minecraft.installConfirm')}</Button>
    </div>
   </Modal>}
- </ExtensionCard>;
+ </>;
 }
