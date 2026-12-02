@@ -3,6 +3,7 @@
 // 打的是真实实例，故：配置改动由 useStateRestore 整体快照还原；
 // 拓展记录只做「建 → 断言 → 删」。
 import { expect, test } from "./fixtures";
+import JSZip from "jszip";
 import {
   fieldRow,
   openApp,
@@ -126,7 +127,7 @@ test("工具章节：登记、停用并删除一条 MCP 连接", async ({ page }
   await expect(hint).toHaveAttribute("aria-label", /MCP/);
   await expect(page.locator(".ext-panel .list-body")).toBeVisible();
 
-  await page.locator(".ext-panel .mcp-heading .icon-btn").click();
+  await page.locator(".ext-panel").getByRole("button",{name:"添加 MCP server",exact:true}).click();
   await expect(page.getByRole("dialog")).toHaveCount(1);
 
   await fieldRow(page, "名称", ".ext-modal").locator("input").fill("e2e-echo");
@@ -143,34 +144,35 @@ test("工具章节：登记、停用并删除一条 MCP 连接", async ({ page }
   await expect(enabled).toHaveAttribute("aria-checked", "false");
 
   // 用完即删（配置随后还会被 afterEach 整体还原）
-  await created.getByRole("button", { name: "编辑" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "删除" }).click();
+  await created.getByRole("button", { name: "删除", exact:true }).click();
+  await page.getByRole("dialog",{name:"删除",exact:true}).getByRole("button", { name: "删除", exact:true }).click();
   await expect(page.locator(".ext-row").filter({ hasText: "e2e-echo" })).toHaveCount(0);
 });
 
 test('adapter permission policy survives JSON import, metadata edit and document reload',async({page,request})=>{
   await openExtensionTab(page,'MCP');
-  await page.locator('.ext-panel .mcp-heading .icon-btn').click();
-  await page.getByRole('button',{name:'导入 JSON',exact:true}).click();
+  await page.locator('.ext-panel').getByRole('button',{name:'导入 JSON',exact:true}).click();
   const policy={declaredPermissions:['mcp.tools','activities.game'],grantedPermissions:['mcp.tools','activities.game']};
   await page.locator('.ext-json textarea').fill(JSON.stringify({name:'e2e-scoped-game',command:'echo',enabled:false,...policy}));
   await page.locator('.ext-json-ops').getByRole('button',{name:'填入表单',exact:true}).click();
   await page.locator('.ext-actions').getByText('保存',{exact:true}).click();
   const row=page.locator('.ext-row').filter({hasText:'e2e-scoped-game'});
   await row.getByRole('button',{name:'编辑',exact:true}).click();
-  await page.getByRole('button',{name:'导入 JSON',exact:true}).click();
-  await page.locator('.ext-json textarea').fill(JSON.stringify({command:'echo',enabled:false}));
+  const editor=page.getByRole('dialog');
+  await expect(editor.getByRole('switch')).toHaveCount(0);
+  await editor.getByRole('button',{name:'导入 JSON',exact:true}).click();
+  await page.locator('.ext-json textarea').fill(JSON.stringify({command:'echo',enabled:true}));
   await page.locator('.ext-json-ops').getByRole('button',{name:'填入表单',exact:true}).click();
   await fieldRow(page,'名称','.ext-modal').locator('input').fill('e2e-scoped-renamed');
   await page.locator('.ext-actions').getByText('保存',{exact:true}).click();
   const persisted=async()=>((await readState(request)).settings as {extensions:{name:string}[]}).extensions.find(ext=>ext.name==='e2e-scoped-renamed');
-  await expect.poll(persisted).toMatchObject(policy);
+  await expect.poll(persisted).toMatchObject({...policy,enabled:false});
   await page.reload();
   await openTab(page,'对话'); // An unrelated update sends the complete normalized state.
   const saved=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/state'&&response.request().method()==='PUT'&&response.status()===204);
   await fieldRow(page,'显示对话状态').locator('.switch').click();
   await saved;
-  await expect.poll(persisted).toMatchObject(policy);
+  await expect.poll(persisted).toMatchObject({...policy,enabled:false});
 });
 
 test("对话设置：预览默认可见并跟随对话状态开关", async ({
@@ -213,7 +215,7 @@ test("模型配置图标对齐，键盘关闭后焦点回到入口", async ({pag
   await page.keyboard.press("Escape"); await expect(entry).toBeFocused();
 });
 
-test("设置弹窗：Live2D 与「记忆」同构（检索 + 加号 + 翻页），加号开导入弹窗", async ({
+test("形象库直接选择压缩包，仅有多个模型入口时弹出选择", async ({
   page,
 }) => {
   await openExtensionTab(page, "Live2D");
@@ -225,23 +227,32 @@ test("设置弹窗：Live2D 与「记忆」同构（检索 + 加号 + 翻页）�
   await expect(panel.locator(".list-pager")).toBeVisible();
   await expect(panel.locator(".list-item").first()).toBeVisible();
 
-  await panel.locator(".list-toolbar .icon-btn").click();
-  await expect(page.locator(".modal-box:not(.config-modal)")).toBeVisible();
-  await expect(page.locator(".modal-meta")).toHaveText("导入模型 (.zip)");
-  await expect(page.locator(".avatar-drop")).toContainText("拖入");
+  const choose = page.waitForEvent("filechooser");
+  await panel.getByRole("button", {name:"导入模型", exact:true}).click();
+  const picker = await choose;
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await picker.setFiles({name:"invalid.zip", mimeType:"application/zip", buffer:Buffer.from("invalid")});
+  await expect(panel.getByRole("alert")).toHaveText("不是有效的 zip 文件");
 
-  // 真拖一个文件进去：用非 zip 触发拒绝分支即可验证 onDrop 接上了，
-  // 且不会写入任何持久状态（错误只留在弹窗内）。
   const dt = await page.evaluateHandle(() => {
     const d = new DataTransfer();
     d.items.add(new File(["x"], "a.txt", { type: "text/plain" }));
     return d;
   });
-  await page.locator(".avatar-drop").dispatchEvent("drop", { dataTransfer: dt });
-  await expect(page.locator(".avatar-error")).toHaveText("不是有效的 zip 文件");
+  await panel.locator(".avatar-library").dispatchEvent("drop", { dataTransfer: dt });
+  await expect(panel.getByRole("alert")).toHaveText("不是有效的 zip 文件");
+  await expect(page.getByRole("dialog")).toHaveCount(1);
 
-  await page.locator(".modal-foot").getByText("取消").click();
-  await expect(page.locator(".modal-box:not(.config-modal)")).toBeHidden();
+  const multiModel = new JSZip();
+  multiModel.file("a/a.model3.json", "{}");
+  multiModel.file("b/b.model3.json", "{}");
+  const chooseAgain = page.waitForEvent("filechooser");
+  await panel.getByRole("button", {name:"导入模型", exact:true}).click();
+  await (await chooseAgain).setFiles({name:"choose.zip",mimeType:"application/zip",buffer:await multiModel.generateAsync({type:"nodebuffer"})});
+  const selectModel=page.getByRole("dialog",{name:/检测到多个模型描述文件/});
+  await expect(selectModel.getByText("choose.zip", {exact:true})).toBeVisible();
+  await selectModel.getByRole("button",{name:"返回",exact:true}).click();
+  await expect(panel.getByRole("button",{name:"导入模型",exact:true})).toBeFocused();
 });
 
 test("设置弹窗：点模型卡片弹出「表情与动作」，并可按名检索", async ({ page }) => {

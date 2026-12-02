@@ -87,7 +87,7 @@ for (const width of [640, 960, 1280]) {
       const avatarBox = (await avatar.boundingBox())!;
       const modBox = (await manageMods.boundingBox())!;
       const mcp = customize.locator('.mcp-heading');
-      const addBox = (await mcp.getByRole('button').boundingBox())!;
+      const addBox = (await mcp.getByRole('button').last().boundingBox())!;
       expect(avatarBox.x).toBeCloseTo(modBox.x, 0);
       expect(avatarBox.width).toBeCloseTo(modBox.width, 0);
       expect(avatarBox.width).toBeCloseTo(addBox.width, 0);

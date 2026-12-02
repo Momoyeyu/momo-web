@@ -7,11 +7,10 @@ for(const [name,id] of [['QQ','momo.qq'],['Minecraft','momo.minecraft']] as cons
  await library.getByRole('button',{name:'获取模组',exact:true}).click();
  const b=library.locator('.opt-row').filter({hasText:name}).getByRole('button',{name:'安装模组'});
  await b.click();
- const dialog=page.getByRole('dialog',{name,exact:true});
- await dialog.getByRole('button',{name:'安装模组'}).click();
  const toggle=library.getByRole('switch',{name,exact:true});
  const configure=library.getByRole('button',{name:'配置 '+name,exact:true});
  await expect(toggle).toHaveAttribute('aria-checked','false',{timeout:120000});
+ await expect(page.getByRole('dialog')).toHaveCount(1);
  await expect(configure).toBeDisabled();
  await toggle.click();
  await expect(toggle).toHaveAttribute('aria-checked','true',{timeout:60000});

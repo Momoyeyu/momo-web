@@ -52,7 +52,12 @@ test('settings overlays and resource controls remain reachable in a small window
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.getByRole('button', {name:'定制',exact:true}).click();
-  await page.locator('.ext-panel .mcp-heading .icon-btn').click();
+  const connections=page.locator('.ext-panel');
+  await connections.getByRole('button',{name:'导入 JSON',exact:true}).click();
+  await insideStage(page.getByRole('dialog').last());
+  await expect(page.getByRole('dialog').last().getByRole('button',{name:'选择文件'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await connections.getByRole('button',{name:'添加 MCP server',exact:true}).click();
   await insideStage(page.getByRole('dialog').last());
   const mcp = page.getByRole('dialog').last();
   const mcpBounds = await mcp.boundingBox();
@@ -61,9 +66,6 @@ test('settings overlays and resource controls remain reachable in a small window
   await expect.poll(() => mcp.evaluate(el => Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop))).toBeLessThan(2);
   const mcpLast = await mcp.getByRole('button').last().boundingBox();
   expect(mcpLast!.y + mcpLast!.height).toBeLessThanOrEqual(mcpBounds!.y + mcpBounds!.height + 1);
-  await mcp.getByRole('button', {name:'导入 JSON',exact:true}).click();
-  await expect(mcp.getByRole('button',{name:'选择文件'})).toBeVisible();
-  await mcp.getByRole('button', {name:'手动填写',exact:true}).click();
   await page.getByRole('dialog').last().locator('.sel-face').scrollIntoViewIfNeeded();
   await page.getByRole('dialog').last().locator('.sel-face').click();
   const modalBounds = await page.getByRole('dialog').last().boundingBox();
@@ -76,9 +78,11 @@ test('settings overlays and resource controls remain reachable in a small window
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: '管理形象' }).click();
-  await page.locator('.config-modal .list-toolbar .icon-btn').click();
+  const chooseAvatar=page.waitForEvent('filechooser');
+  await page.getByRole('button',{name:'导入模型',exact:true}).click();
+  await (await chooseAvatar).setFiles([]);
   await insideStage(page.getByRole('dialog').last());
-  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(1);
   await page.locator('.avatar-row').first().click();
   const dialog = page.getByRole('dialog', { name: /表情与动作/ });
   await insideStage(dialog);

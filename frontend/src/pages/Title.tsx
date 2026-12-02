@@ -4,6 +4,7 @@ import {useT} from "../i18n";
 import TerminalTagline from "../components/TerminalTagline";
 import EcgCanvas from "../components/EcgCanvas";
 import Button from "../ui/Button";
+import Icon from "../ui/Icon";
 import {PRESENCE_URL,TITLE_PRESENCE} from "../lib/presenceTransition";
 import "../styles/title.css";
 import {introSnapshot,verifyIntro} from "../services/introClient";
@@ -70,25 +71,28 @@ export default function Title({active}: {active:boolean}) {
       </header>
 
       <nav className="title-menu">
-        {items.map((m, i) => (
-          <Button
+        {items.map((m, i) => {
+          const pending = m.key === "boot" && starting;
+          return <Button
             key={m.key}
             data-intro={m.key === "config" ? "settings" : "boot"}
             className="menu-item"
             style={{ animationDelay: `${0.12 + i * 0.08}s` }}
             onClick={m.onClick}
             disabled={starting}
+            aria-busy={pending || undefined}
           >
             <span className="mi-orn" aria-hidden="true">
-              <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              {pending ? <Icon name="progress"/> : <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                 <path d={m.key === "boot" ? "M4 5h14v12H4z M7 8l3 3-3 3m5 0h3" : "M4 7h14M4 15h14M8 4v6m7 2v6"}/>
-              </svg>
+              </svg>}
             </span>
-            <span className="mi-label">{t(m.labelKey)}</span>
+            <span className="mi-label">{t(pending ? "title.starting" : m.labelKey)}</span>
             <span className="mi-hint" lang="en">{m.hint}</span>
-          </Button>
-        ))}
+          </Button>;
+        })}
       </nav>
+      <span className="title-boot-status" role="status">{starting ? t("meeting.entering") : ""}</span>
       {failed && <p className="title-boot-error" role="alert">{t(meetingSnapshot().reason==='owned'?'meeting.ownerUnavailable':'meeting.unavailable')}</p>}
     </div>
   );

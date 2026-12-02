@@ -29,10 +29,7 @@ for (const viewport of [{width:1280,height:720},{width:1920,height:1080}]) {
     await library.getByRole('button',{name:'获取模组'}).click();
     for(const name of ['QQ','Minecraft']){
       const row=library.locator('.opt-row').filter({has:page.getByText(name,{exact:true})});
-      await row.getByRole('button',{name:'安装模组'}).click();
-      const modal=page.getByRole('dialog',{name,exact:true});
-      await expect(modal).toContainText('签名包');
-      await modal.getByRole('button',{name:'返回'}).click();
+      await expect(row.getByRole('button',{name:'安装模组'})).toBeEnabled();
     }
     await library.getByRole('button',{name:'返回'}).click();
     await openTab(page,'操作');

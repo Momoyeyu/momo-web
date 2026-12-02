@@ -18,6 +18,39 @@ async function fixture(page: Page, lang = 'zh') {
   await expect(page.locator('.title-screen')).toBeVisible();
 }
 
+test('Boot shows pending feedback in place and restores both actions after a failure',async({page})=>{
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await fixture(page);
+  let rejectBoot:(()=>void)|undefined;
+  await page.route('**/api/meeting/enter',async route=>{
+    await new Promise<void>(resolve=>{rejectBoot=resolve;});
+    await route.fulfill({status:503,json:{detail:'unavailable'}});
+  },{times:1});
+  const boot=page.locator('[data-intro=boot]');
+  const settings=page.locator('.title-menu [data-intro=settings]');
+  const layout=()=>page.locator('.title-menu button').evaluateAll(buttons=>buttons.map(button=>{
+    const {offsetLeft,offsetTop,offsetWidth,offsetHeight}=button as HTMLButtonElement;
+    return {offsetLeft,offsetTop,offsetWidth,offsetHeight};
+  }));
+  await expect(boot).toBeEnabled();
+  const bounds=await layout();
+  await boot.click();
+  await expect(boot).toHaveAccessibleName('启动中… boot');
+  await expect(boot).toHaveAttribute('aria-busy','true');
+  await expect(page.locator('.title-boot-status')).toHaveText('正在启动 momo…');
+  await expect(settings).toBeDisabled();
+  await expect(boot.locator('svg')).toHaveCSS('animation-name','none');
+  expect(await layout()).toEqual(bounds);
+  await expect.poll(()=>typeof rejectBoot).toBe('function');
+  rejectBoot!();
+  await expect(boot).toHaveAccessibleName('启动 boot');
+  await expect(boot).toBeEnabled();
+  await expect(settings).toBeEnabled();
+  await expect(page.getByRole('alert')).toContainText('重试');
+  await boot.click();
+  await expect(page.locator('.input-row input')).toBeEditable();
+});
+
 for (const lang of ['zh','en','ja']) {
   test(`title keeps ${lang} controls below the brand and clear of the right silhouette`, async ({page},info) => {
     await fixture(page,lang);

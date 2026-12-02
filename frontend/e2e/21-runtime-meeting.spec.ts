@@ -3,7 +3,7 @@ import {test,expect} from './fixtures';
 import './helpers';
 
 test.beforeEach(async({request},info)=>{
-  test.skip(process.env.MOMO_RUNTIME_SMOKE!=='1','Opt in: requires an explicitly isolated running Python/Cordis instance.');
+  test.skip(process.env.MOMO_RUNTIME_SMOKE!=='1','Opt in: requires an explicitly isolated running Python instance.');
   const intro=await (await request.get('/api/intro')).json();
   const needsFresh=info.title.startsWith('actual unconfigured');
   test.skip(needsFresh ? intro.phase !== 'setup' : intro.phase === 'setup', needsFresh ? 'Requires a fresh profile.' : 'Requires an established meeting profile.');
@@ -82,7 +82,7 @@ test('owned meeting survives refreshing backlog and settings without a new title
     const {leaseId}=await (await restored).json();
     const resumed={clientId:saved!.clientId,leaseId};
     await expect.poll(owner).toEqual(resumed);
-    await page.getByRole('button',{name:'返回',exact:true}).click();
+    await page.getByRole('button',{name:destination==='记录'?'返回对话':'返回',exact:true}).click();
     await expect.poll(()=>page.locator('.chat-page').evaluate(element=>!element.closest('[inert]'))).toBe(true);
     await expect(page.locator('.chat-entry-canvas')).toHaveCount(0);
     if(destination==='设置')await expect(page.locator('.dialog-zone')).toHaveCSS('animation-name','none');

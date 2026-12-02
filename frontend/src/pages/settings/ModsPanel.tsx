@@ -21,7 +21,7 @@ import RetiredSocialRecords from './RetiredSocialRecords';
 
 type OfficialMod = {id:string; name:string; version:string; compatible:boolean};
 type LibraryView = 'installed' | 'catalog';
-type Selection = {id:string; mode:'configure'|'details'|'install'|'remove'} | {mode:'local'; file?:File};
+type Selection = {id:string; mode:'configure'|'details'|'remove'};
 
 export default function ModsPanel(){
   const t=useT(), mods=useMods(), file=useRef<HTMLInputElement>(null);
@@ -43,9 +43,10 @@ export default function ModsPanel(){
   const [selection,select]=useState<Selection|null>(null);
   const [page,setPage]=useState(0);
   const [query,setQuery]=useState('');
-  const [busy,setBusy]=useState(false), [error,setError]=useState('');
+  const [pending,setPending]=useState<string|null>(null), [error,setError]=useState('');
+  const busy=pending!==null;
   const working=useRef(false), code=(key:string)=>t('modManager.'+key);
-  const item=selection && 'id' in selection ? mods.find(m=>m.id===selection.id) : undefined;
+  const item=selection ? mods.find(m=>m.id===selection.id) : undefined;
   const load=()=>refreshMods().catch(()=>setError('listError'));
   useEffect(()=>{
     if(!manager||view!=='catalog')return;
@@ -67,7 +68,7 @@ export default function ModsPanel(){
   const closeSelection=()=>open(null);
   async function run(url:string, init:RequestInit){
     if(working.current)return;
-    working.current=true;setBusy(true);setError('');
+    working.current=true;setPending(url);setError('');
     try{
       const response=await runtimeFetch(url,init);
       if (!response.ok) {
@@ -81,7 +82,7 @@ export default function ModsPanel(){
         await Promise.allSettled([refreshMods(),refreshActivities()]);
         return;
       }
-      if(init.method==='DELETE' && selection && 'id' in selection)applyModChange(selection.id,null);
+      if(init.method==='DELETE' && selection)applyModChange(selection.id,null);
       else{
         const record=await response.json() as InstalledMod;
         applyModChange(record.id,record);
@@ -92,16 +93,16 @@ export default function ModsPanel(){
       catch{setError('listError');return;}
       await refreshActivities().catch(()=>{});
     }catch{setError('actionError');}
-    finally{working.current=false;setBusy(false);}
+    finally{working.current=false;setPending(null);}
   }
-  function button(label:string,onClick:()=>void,disabled=false){
-    return <Button className="config-action" size="sm" variant="ghost" disabled={disabled||busy} onClick={onClick}>{code(label)}</Button>;
+  function button(label:string,onClick:()=>void,disabled=false,loading=false){
+    return <Button className="config-action" size="sm" variant="ghost" disabled={disabled||busy}
+      aria-busy={loading||undefined} onClick={onClick}>{loading?t('config.loading'):code(label)}</Button>;
   }
   function setEnabled(mod: InstalledMod, enabled: boolean) {
     void run('/api/mods/'+mod.id, jsonInit('PATCH', {enabled}));
   }
-  const candidate=selection && 'id' in selection ? catalog?.find(mod=>mod.id===selection.id) : undefined;
-  const name=item?.name??candidate?.name??'';
+  const name=item?.name??'';
   const entries=view==='installed' ? mods : catalog?.filter(mod=>!mods.some(owned=>owned.id===mod.id))??[];
   const filterable=entries.length>5;
   const matches=filterable ? entries.filter(mod=>(mod.id+' '+mod.name).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) : entries;
@@ -122,7 +123,16 @@ export default function ModsPanel(){
           {(['installed','catalog'] as const).map(section=><Button key={section}
             aria-pressed={view===section} disabled={busy} onClick={()=>showView(section)}>{code(section)}</Button>)}
         </div>
-        {view==='catalog'&&button('import',()=>open({mode:'local'}))}
+        {view==='catalog'&&<>{button('import',()=>file.current?.click(),false,pending==='/api/mods')}
+          <input ref={file} type="file" hidden accept=".momomod" onChange={event=>{
+            const picked=event.target.files?.[0];
+            event.target.value='';
+            if (!picked) return;
+            const data=new FormData();
+            data.append('file',picked);
+            void run('/api/mods',{method:'POST',body:data});
+          }}/>
+        </>}
       </div>
       {filterable&&<input type="search" className="list-search" value={query} aria-label={code('search')} placeholder={code('search')} onChange={e=>{setQuery(e.target.value);setPage(0);}}/>}
       {view==='catalog' && catalogFailed ? <p role="alert">{code('catalogError')} {button('retry',()=>setCatalogRetry(n=>n+1))}</p>
@@ -148,7 +158,7 @@ export default function ModsPanel(){
               tip={code('removeIcon')} danger disabled={busy} onClick={()=>open({id:mod.id,mode:'remove'})}/>
           </Cluster> : <>
             {!mod.compatible&&<span className="config-value">{code('platformUnavailable')}</span>}
-            {button('install',()=>open({id:mod.id,mode:'install'}),!mod.compatible)}
+            {button('install',()=>void run('/api/mods/official/'+mod.id,{method:'POST'}),!mod.compatible,pending==='/api/mods/official/'+mod.id)}
           </>}
         </FieldRow>)}
       </div>
@@ -163,31 +173,15 @@ export default function ModsPanel(){
     {selection?.mode==='configure'&&item?.enabled&&(item.id==='momo.qq'
       ? <QQSettings onClose={closeSelection}/>
       : item.id==='momo.minecraft'&&<MinecraftCompanion mode="settings" packageVersion={item.version} onDismiss={closeSelection}/>)}
-    {selection&&selection.mode!=='remove'&&selection.mode!=='configure'&&<Modal label={selection.mode==='local'?code('import'):name} onClose={closeSelection} className="extension-modal">
+    {selection?.mode==='details'&&item&&<Modal label={name} onClose={closeSelection} className="extension-modal">
       <div className="extension-detail">
-      <header className="settings-dialog-heading mod-dialog-heading">
-        <DialogBackButton onClick={closeSelection} disabled={busy}/>
-        <h3>{selection.mode==='local'?code('import'):name}</h3>
-      </header>
-      {selection.mode==='local' ? <>
-        <p>{code('importHint')}</p>
-        <input ref={file} type="file" hidden accept=".momomod" onChange={e=>{
-          const picked=e.target.files?.[0];e.target.value='';
-          if(picked)open({mode:'local',file:picked});
-        }}/>
-        {selection.file ? <><p>{selection.file.name}</p>{button('import',()=>{
-          if(!selection.file)return;
-          const data=new FormData();data.append('file',selection.file);
-          void run('/api/mods',{method:'POST',body:data});
-        })}</> : button('import',()=>file.current?.click())}
-      </>
-      : selection.mode==='install' ? <><p>{code('officialHint')}</p>
-        {button('install',()=>void run('/api/mods/official/'+selection.id,{method:'POST'}))}</>
-      : item && <><p>{item.version}</p>
+        <header className="settings-dialog-heading mod-dialog-heading">
+          <DialogBackButton onClick={closeSelection}/>
+          <h3>{name}</h3>
+        </header>
+        <p>{item.version}</p>
         <p>{code(item.source==='official'?'officialSource':'localSource')} · {(item.platforms??[]).map(platform=>platform==='*'?code('allPlatforms'):platform).join(', ')}</p>
         {item.resources.map(r=><p key={r.path}>{code(r.type)} · {r.path}</p>)}
-      </>}
-      {error&&<p role="alert">{code(error)}</p>}
       </div>
     </Modal>}
   </>;

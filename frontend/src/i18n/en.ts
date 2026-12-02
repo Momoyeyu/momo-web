@@ -388,6 +388,7 @@ export const en: Dict = {
   title: {
     tagline: "Can you feel my heart?",
     start: "Start",
+    starting: "Starting…",
     config: "Settings",
   },
   chat: {
@@ -555,6 +556,7 @@ export const en: Dict = {
     extEnabled: "Enabled",
     extManual: "Manual",
     extJsonBtn: "Import JSON",
+    extRemoveConfirm: "Remove this MCP connection?",
     extJsonBatch: "Import {count} connections",
     extJsonPh:
       '{"mcpServers": {"tavily": {"command": "npx", "args": ["-y", "tavily-mcp@latest"], "env": {"TAVILY_API_KEY": "…"}}}}',

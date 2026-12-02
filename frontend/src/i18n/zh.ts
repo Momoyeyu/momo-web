@@ -390,6 +390,7 @@ export const zh = {
   title: {
     tagline: "你能感受到我的心吗",
     start: "启动",
+    starting: "启动中…",
     config: "设置",
   },
   chat: {
@@ -557,6 +558,7 @@ export const zh = {
     extEnabled: "启用",
     extManual: "手动填写",
     extJsonBtn: "导入 JSON",
+    extRemoveConfirm: "删除这条 MCP 连接？",
     extJsonBatch: "导入 {count} 条连接",
     extJsonPh:
       '{"mcpServers": {"tavily": {"command": "npx", "args": ["-y", "tavily-mcp@latest"], "env": {"TAVILY_API_KEY": "…"}}}}',

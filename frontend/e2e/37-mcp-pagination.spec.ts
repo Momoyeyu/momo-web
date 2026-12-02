@@ -21,8 +21,10 @@ test('many MCP entries page, search, and remove the original indexed record', as
     await panel.locator('.list-search').fill('Pagination MCP 16');
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('Pagination MCP 16');
-    await rows.getByRole('button', {name:'编辑', exact:true}).click();
-    await page.getByRole('dialog').getByRole('button', {name:'删除', exact:true}).click();
+    await rows.getByRole('button', {name:'删除', exact:true}).click();
+    const confirm=page.getByRole('dialog',{name:'删除',exact:true});
+    await expect(confirm).toHaveAccessibleDescription(/Pagination MCP 16/);
+    await confirm.getByRole('button', {name:'删除', exact:true}).click();
     await expect(rows).toHaveCount(0);
     await expect.poll(async () => (await readState(request)).settings.extensions.length).toBe(16);
     const remaining = (await readState(request)).settings.extensions;
@@ -40,7 +42,7 @@ test('a connection file can populate an SSE draft and persists through reload', 
   try {
     await openExtensionTab(page, 'MCP');
     const panel = page.locator('#config-customize .ext-panel');
-    await panel.locator('.mcp-heading button').click();
+    await panel.getByRole('button',{name:'导入 JSON',exact:true}).click();
     const editor = page.getByRole('dialog');
     await editor.locator('input[type=file]').setInputFiles({
       name:'service.json', mimeType:'application/json',
@@ -69,7 +71,7 @@ test('importing one stdio connection keeps each argument intact when saving the 
   const args = ["--root", "/Users/Test User/Documents", "", `"quoted" and 'single'`, "a\nb"];
   try {
     await openExtensionTab(page, 'MCP');
-    await page.locator('#config-customize .ext-panel .mcp-heading button').click();
+    await page.locator('#config-customize .ext-panel').getByRole('button',{name:'导入 JSON',exact:true}).click();
     const editor = page.getByRole('dialog');
     await editor.locator('input[type=file]').setInputFiles({
       name:'stdio.json', mimeType:'application/json',

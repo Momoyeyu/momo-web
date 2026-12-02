@@ -388,6 +388,7 @@ export const ja: Dict = {
   title: {
     tagline: "私の心、感じる？",
     start: "起動",
+    starting: "起動中…",
     config: "設定",
   },
   chat: {
@@ -555,6 +556,7 @@ export const ja: Dict = {
     extEnabled: "有効",
     extManual: "手動入力",
     extJsonBtn: "JSON を読み込む",
+    extRemoveConfirm: "この MCP 接続を削除しますか？",
     extJsonBatch: "接続を {count} 件追加",
     extJsonPh:
       '{"mcpServers": {"tavily": {"command": "npx", "args": ["-y", "tavily-mcp@latest"], "env": {"TAVILY_API_KEY": "…"}}}}',

@@ -136,6 +136,10 @@
   color: var(--accent);
 }
 .mi-orn svg {width: 17px; height: 17px;}
+@media (prefers-reduced-motion: no-preference) {
+  .menu-item[aria-busy="true"] .mi-orn svg {animation: title-boot-spin .9s linear infinite;}
+}
+@keyframes title-boot-spin {to {transform: rotate(360deg);}}
 .mi-label {
   flex: 1;
   white-space: nowrap;
@@ -186,6 +190,7 @@
   .title-presence { animation: none; }
 }
 .title-boot-error { position:absolute;left:12%;bottom:6%;font-size:13px;color:var(--danger); }
+.title-boot-status {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
 
 /* Reserve the complete line, so typing never moves the title/menu composition. */
 .terminal-reserve,.terminal-line{grid-area:1/1;white-space:pre-wrap;overflow-wrap:anywhere}

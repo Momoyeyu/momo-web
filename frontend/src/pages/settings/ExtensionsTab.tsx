@@ -10,16 +10,20 @@ import type { ExtProbeResult } from "../../services/extClient";
 import Hint from "../../ui/Hint";
 import Icon from "../../ui/Icon";
 import IconButton from "../../ui/IconButton";
+import Confirm from "../../ui/Confirm";
 import Pager from "../../ui/Pager";
 import Switch from "../../ui/Switch";
 import ExtConfigModal from "./ExtConfigModal";
+
+type Editor = {mode:'add'|'import'} | {mode:'edit'; index:number};
 
 export default function McpSettings() {
   const t = useT();
   const settings = useSyncExternalStore(subscribe, getState).settings;
   const panel = useRef<HTMLDivElement>(null);
   const [viewed, setViewed] = useState(false);
-  const [extEditing, setExtEditing] = useState<number | null>(null);
+  const [editor, setEditor] = useState<Editor|null>(null);
+  const [removing, setRemoving] = useState<McpExtension|null>(null);
   const [extQuery, setExtQuery] = useState("");
   const [extPage, setExtPage] = useState(0);
   // 连接状态点：下标 → 探测结果（"running" = 进行中）。
@@ -83,18 +87,22 @@ export default function McpSettings() {
   });
 
   const saveExt = (ext: McpExtension): void => {
-    if (extEditing === null) return;
-    const list = [...settings.extensions];
-    if (extEditing >= 0) list[extEditing] = ext;
+    if (!editor) return;
+    const list = [...getState().settings.extensions];
+    if (editor.mode==='edit') {
+      const current=list[editor.index];
+      if (!current) return;
+      list[editor.index] = {...ext, enabled:current.enabled};
+    }
     else list.push(ext);
     patchExtensions(list);
-    setExtEditing(null);
+    setEditor(null);
   };
 
   /** JSON 多条导入：逐条追加进列表（弹窗内草稿随之丢弃）。 */
   const importExts = (exts: McpExtension[]): void => {
     patchExtensions([...settings.extensions, ...exts]);
-    setExtEditing(null);
+    setEditor(null);
   };
 
   function statusLabel(i: number, ext: McpExtension) {
@@ -117,7 +125,8 @@ export default function McpSettings() {
               placeholder={t("settings.extSearch")} value={extQuery}
               onChange={e => { setExtQuery(e.target.value); setExtPage(0); }} />
           </div>
-          <IconButton icon="plus" label={t("settings.extAdd")} tip={t("settings.extAdd")} onClick={() => setExtEditing(-1)} />
+          <IconButton icon="load" label={t("settings.extJsonBtn")} tip={t("settings.extJsonBtn")} onClick={() => setEditor({mode:'import'})} />
+          <IconButton icon="plus" label={t("settings.extAdd")} tip={t("settings.extAdd")} onClick={() => setEditor({mode:'add'})} />
         </header>
         <div className="list-body mcp-items">
           {!extSlice.length && <p className="muted">{t(settings.extensions.length ? "settings.extEmpty" : "settings.extNoConnections")}</p>}
@@ -128,27 +137,32 @@ export default function McpSettings() {
                 onChange={enabled => patchExtensions(settings.extensions.map((item, index) =>
                   index === i ? { ...item, enabled } : item))} />
               <IconButton icon="edit" size="sm" label={t("common.edit")} tip={t("common.edit")}
-                onClick={() => setExtEditing(i)} />
+                onClick={() => setEditor({mode:'edit',index:i})} />
+              <IconButton icon="trash" size="sm" danger label={t("common.del")} tip={t("common.del")}
+                onClick={() => setRemoving(ext)} />
             </div>
           ))}
         </div>
         {extPg.pages > 1 && <Pager page={extPg.page} pages={extPg.pages} onChange={setExtPage} />}
       </section>
-      {extEditing !== null && (
+      {editor && (
         <ExtConfigModal
-          initial={
-            extEditing >= 0 ? settings.extensions[extEditing] : blankExt()
-          }
-          status={extEditing >= 0 ? statusLabel(extEditing, settings.extensions[extEditing]) : undefined}
-          onRemove={extEditing >= 0 ? () => {
-            patchExtensions(settings.extensions.filter((_, index) => index !== extEditing));
-            setExtEditing(null);
-          } : undefined}
+          mode={editor.mode}
+          initial={editor.mode==='edit' ? settings.extensions[editor.index] : blankExt()}
+          status={editor.mode==='edit' ? statusLabel(editor.index, settings.extensions[editor.index]) : undefined}
           onSave={saveExt}
           onImport={importExts}
-          onClose={() => setExtEditing(null)}
+          onClose={() => setEditor(null)}
         />
       )}
+      {removing && <Confirm title={t("common.del")}
+        subject={removing.name} message={t("settings.extRemoveConfirm")}
+        confirmLabel={t("common.del")} danger onCancel={()=>setRemoving(null)} onConfirm={()=>{
+          const list=getState().settings.extensions;
+          const index=list.indexOf(removing);
+          if (index>=0) patchExtensions(list.filter((_, i)=>i!==index));
+          setRemoving(null);
+        }}/>}
     </div>
   );
 }

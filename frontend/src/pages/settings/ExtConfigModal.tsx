@@ -85,14 +85,14 @@ function KvEditor({
 
 export default function ExtConfigModal({
   initial,
-  onRemove,
+  mode,
   status,
   onSave,
   onImport,
   onClose,
 }: {
   initial: McpExtension;
-  onRemove?: () => void;
+  mode: "add" | "import" | "edit";
   status?: string;
   onSave: (ext: McpExtension) => void;
   onImport: (exts: McpExtension[]) => void;
@@ -100,7 +100,7 @@ export default function ExtConfigModal({
 }) {
   const t = useT();
   const [form, setForm] = useState<ExtForm>(() => extToForm(initial));
-  const [view, setView] = useState<"form" | "import">("form");
+  const [view, setView] = useState<"form" | "import">(mode === "import" ? "import" : "form");
   const [batch, setBatch] = useState<McpExtension[]>([]);
   const [jsonText, setJsonText] = useState("");
   const [jsonErr, setJsonErr] = useState(false);
@@ -149,10 +149,10 @@ export default function ExtConfigModal({
           <DialogBackButton onClick={onClose}/>
           <h3 className="opt-group">{t("settings.extCfgTitle")}</h3>
         </header>
-        <div className="settings-view-tabs" role="group" aria-label={t("settings.extCfgTitle")}>
+        {mode==="edit" && <div className="settings-view-tabs" role="group" aria-label={t("settings.extCfgTitle")}>
           <Button aria-pressed={view === "form"} onClick={() => {fileRead.current++; setView("form");}}>{t("settings.extManual")}</Button>
           <Button aria-pressed={view === "import"} onClick={() => setView("import")}>{t("settings.extJsonBtn")}</Button>
-        </div>
+        </div>}
         {view === "import" ? <div className="ext-json">
           <input hidden type="file" ref={file} accept=".json,application/json" onChange={event => {
             const selected = event.target.files?.[0];
@@ -267,19 +267,16 @@ export default function ExtConfigModal({
               </FieldRow>
             </>
           )}
-          <FieldRow label={t("settings.extEnabled")}>
+          {mode!=="edit"&&<FieldRow label={t("settings.extEnabled")}>
             <Switch
+              title={t("settings.extEnabled")}
               on={form.enabled}
               onChange={(v) => patch({ enabled: v })}
             />
-          </FieldRow>
+          </FieldRow>}
         </div>
         {status && <p className="muted" role="status">{status}</p>}
         <div className="ext-actions">
-          {onRemove && <Button variant="ghost" className="mcp-remove" onClick={onRemove}>{t("common.del")}</Button>}
-          <Button variant="ghost" className="key-toggle" onClick={onClose}>
-            {t("common.cancel")}
-          </Button>
           <Button
             className="key-toggle"
             disabled={!extFormValid(form, validArgs)}

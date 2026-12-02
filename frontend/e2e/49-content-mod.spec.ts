@@ -6,14 +6,11 @@ const bundle=fileURLToPath(new URL('../../docs/examples/evening-chimes.momomod',
 test('local content mod installs disabled, serves audio only when enabled and can be removed',async({page,request})=>{
   const library=await openModLibrary(page);
   await library.getByRole('button',{name:'获取模组',exact:true}).click();
-  await library.getByRole('button',{name:'导入文件',exact:true}).click();
-  const importDialog=page.getByRole('dialog',{name:'导入文件',exact:true});
   const chooser=page.waitForEvent('filechooser');
-  await importDialog.getByRole('button',{name:'导入文件'}).click();
+  await library.getByRole('button',{name:'导入文件',exact:true}).click();
   await (await chooser).setFiles(bundle);
-  await expect(importDialog).toContainText('evening-chimes.momomod');
-  await importDialog.getByRole('button',{name:'导入文件'}).click();
-  await expect(library).toBeVisible();
+  await expect(library.getByRole('button',{name:'已安装',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByRole('dialog')).toHaveCount(1);
   const mods=await (await request.get('/api/mods')).json();
   const pack=mods.mods.find((m:{resources:{type:string}[]})=>m.resources.some(r=>r.type==='bgm'));
   expect(pack.enabled).toBe(false);
