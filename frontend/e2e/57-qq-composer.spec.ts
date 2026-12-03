@@ -5,6 +5,9 @@ import type {PhoneDraft,PhoneMessage} from '../src/services/phoneClient';
 test.afterEach(useStateRestore());
 
 test('QQ stays closed until opened, and a receipt batch goes directly into the history',async({page,request},info)=>{
+ // The previous browser context can exit before its on-page lease release completes.
+ await expect.poll(async()=>(await (await request.get('/api/meeting')).json()).activation,
+  {timeout:20_000}).toBe('dormant');
  const state=await readState(request);
  const settings=state.settings as {general:Record<string,unknown>};
  settings.general.phonePresentation='auto';
