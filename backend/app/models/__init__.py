@@ -291,6 +291,13 @@ class SentenceEvent(TypedDict):
     text: str
     cues: list[PerformanceCue]
     at: str
+    startsSegment: NotRequired[bool]
+
+
+class ReplyBoundaryFallback(TypedDict):
+    """Private QQ event. A malformed model marker invalidates the grouping hints."""
+
+    t: Literal["reply_boundary_fallback"]
 
 
 class ErrorEvent(TypedDict):
@@ -304,5 +311,5 @@ class DoneEvent(TypedDict):
 
 
 #: agent 层产出的事件（done 由 api 层在回合成功后追加）。
-TurnEvent = SentenceEvent | ErrorEvent
+TurnEvent = SentenceEvent | ErrorEvent | ReplyBoundaryFallback
 SseEvent = SentenceEvent | ErrorEvent | DoneEvent

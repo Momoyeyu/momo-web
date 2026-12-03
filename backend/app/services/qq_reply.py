@@ -28,7 +28,7 @@ def _columns(text: str) -> int:
     return sum(2 if unicodedata.east_asian_width(ch) in {"F", "W"} else 1 for ch in text)
 
 
-def group_reply(sentences: list[str]) -> list[ReplySegment]:
+def group_reply(sentences: list[str], *, segment_starts: set[int] | None = None) -> list[ReplySegment]:
     """Cut at complete sentences and paragraphs without discarding any text.
 
     The offsets describe the untrimmed reply. Only channel payloads trim
@@ -37,7 +37,7 @@ def group_reply(sentences: list[str]) -> list[ReplySegment]:
     result: list[ReplySegment] = []
     prefix = 0
     current = ""
-    for sentence in sentences:
+    for index, sentence in enumerate(sentences):
         if current and _units(current + sentence) > MAX_UNITS:
             if not current.strip():
                 sentence = current + sentence
@@ -54,7 +54,9 @@ def group_reply(sentences: list[str]) -> list[ReplySegment]:
             in_quote = any(current.count(left) > current.count(right) for left, right in [("「", "」"), ("『", "』"), ("“", "”"), ("（", "）"), ("(", ")")])
             in_url = bool(URL_TAIL.search(current)) and not sentence[0].isspace()
             continues_list = bool(LIST_ITEM.match(sentence)) and any(LIST_ITEM.match(line) for line in current.splitlines())
-            if (size >= 144 or (paragraph and size >= 42)) and not (in_fence or in_quote or in_url or continues_list):
+            heuristic = (size >= 144 or (paragraph and size >= 42)) and not continues_list
+            selected = index in segment_starts if segment_starts else heuristic
+            if selected and not (in_fence or in_quote or in_url):
                 result.append(ReplySegment(prefix, prefix + len(current), current.strip()))
                 prefix += len(current)
                 current = ""

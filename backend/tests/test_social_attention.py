@@ -848,7 +848,7 @@ def test_stale_mcp_reconcile_cannot_resurrect_configs_on_social_refresh(monkeypa
     assert versions == sorted(set(versions))
 
 
-@pytest.mark.parametrize("second", ["completed", "unknown", "failed", "policy_changed", "model_error"])
+@pytest.mark.parametrize("second", ["completed", "unknown", "failed", "policy_changed", "model_error", "marked", "malformed_marks"])
 def test_qq_worker_commits_only_confirmed_segments_and_never_dispatches_a_suffix(monkeypatch, second):
     from app.core import llm
     from app.services import phone
@@ -868,7 +868,15 @@ def test_qq_worker_commits_only_confirmed_segments_and_never_dispatches_a_suffix
         "The final paragraph should never be sent if the previous message did not succeed.",
     ]
 
+    if second in {"marked", "malformed_marks"}:
+        paragraphs = ["第一件事。", "第二件事。", "第三件事。"]
+
     def provider(*args, **kwargs):
+        if second in {"marked", "malformed_marks"}:
+            for chunk in (paragraphs[0] + "<momo-b", "reak/>" + paragraphs[1],
+                          ("<momo-break/>" if second == "marked" else "<momo-break />") + paragraphs[2]):
+                yield {"type": "text", "delta": chunk}
+            return
         yield {"type": "text", "delta": paragraphs[0] + "\n\n"}
         if second == "model_error":
             yield {"type": "text", "delta": "A few more words."}
@@ -913,7 +921,10 @@ def test_qq_worker_commits_only_confirmed_segments_and_never_dispatches_a_suffix
                 break
             time.sleep(.02)
         assert rows and rows[0]["status"] not in {"queued", "processing"}
-        count = {"completed": 3, "unknown": 2, "failed": 2, "policy_changed": 1, "model_error": 0}[second]
+        if second == "malformed_marks":
+            paragraphs = ["".join(paragraphs)]
+        count = {"completed": 3, "unknown": 2, "failed": 2, "policy_changed": 1, "model_error": 0,
+                 "marked": 3, "malformed_marks": 1}[second]
         assert sent == paragraphs[:count]
         accepted = count if second not in {"unknown", "failed"} else 1
         bubbles = lambda: [m for m in phone.snapshot("20002")["messages"] if m["direction"] == "out"]

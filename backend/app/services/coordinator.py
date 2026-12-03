@@ -1262,7 +1262,11 @@ class Coordinator:
                         self.inbox_status(first["id"], "failed")
                     elif reply.strip() and self.valid_run(rid):
                         if first["source"] == "qq":
-                            self._deliver_qq_reply(first, [e["text"] for e in events if e["t"] == "sentence" and e.get("text")], run_generation)
+                            sentences = [e for e in events if e["t"] == "sentence" and e.get("text")]
+                            starts = {index for index, e in enumerate(sentences) if index and e.get("startsSegment")}
+                            if any(e["t"] == "reply_boundary_fallback" for e in events):
+                                starts.clear()
+                            self._deliver_qq_reply(first, [e["text"] for e in sentences], run_generation, starts)
                         else:
                             result = self.command("virtual.deliver", {"text": reply, "accountId": first["account_id"]}, rid)
                             receipt = result.get("receipt", result)
@@ -1278,12 +1282,12 @@ class Coordinator:
                 if not self._hold_unstarted_reply(first):
                     self.inbox_status(first["id"], "interrupted")
 
-    def _deliver_qq_reply(self, incoming, sentences, generation):
+    def _deliver_qq_reply(self, incoming, sentences, generation, segment_starts):
         from .qq_reply import group_reply
 
         rid = incoming["run_id"]
         try:
-            segments = group_reply(sentences)
+            segments = group_reply(sentences, segment_starts=segment_starts)
         except ValueError:
             self.inbox_status(incoming["id"], "failed")
             return
