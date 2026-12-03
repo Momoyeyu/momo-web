@@ -559,8 +559,6 @@ def react(
 
         if cancelled():
             return
-        if model_boundaries:
-            round_text = continuation_text(round_text)
         if game_ack_only:
             # Tools=[] is a provider hint, not an execution barrier. A provider
             # may still emit old tool syntax or no text. This one acknowledgement
@@ -575,6 +573,8 @@ def react(
                 yield out
             compress.maybe_compress(usage.get("prompt_tokens"),request=messages,tools=tools)
             return
+        if model_boundaries:
+            round_text = continuation_text(round_text)
         if observation_only and calls:
             yield _error("Observation reactions cannot execute actions")
             return
