@@ -54,6 +54,7 @@ class Sentence:
 
     text: str
     cues: list[Cue] = field(default_factory=list)
+    raw: str = field(default="", compare=False)
 
 
 def _period_breaks(acc: str, i: int) -> bool | None:
@@ -107,6 +108,10 @@ class SentenceStream:
             else:
                 self._cues.append(Cue(offset=len(self._acc), payload=token))
         return out
+
+    def preview(self) -> str:
+        """Unsealed visible text, with partial action tags still held by ActStream."""
+        return self._acc
 
     def flush(self) -> list[Sentence]:
         out = self._consume(self._act.flush())
@@ -209,7 +214,7 @@ class SentenceStream:
         self._star = False
         if not text:
             return Sentence(text="", cues=[replace(c, offset=0) for c in mine]) if mine else None
-        return Sentence(text=text, cues=[d for d in mine if d.offset <= len(text)])
+        return Sentence(text=text, cues=[d for d in mine if d.offset <= len(text)], raw=head)
 
 
 def split_sentences(text: str) -> list[Sentence]:

@@ -33,7 +33,7 @@ useSyncExternalStore(subscribePhoneApps,phoneRevision);
  const [cursor,setCursor]=useState<number|null|undefined>();
  const peerRef=useRef(peer);peerRef.current=peer;
  const revision=useRef(0),accountRef=useRef('');
- const changePeer=(value:string|undefined)=>{revision.current++;setPeer(value);setOlder([]);setCursor(undefined);setData(old=>old?{...old,messages:[],operations:[]}:old);};
+ const changePeer=(value:string|undefined)=>{revision.current++;setPeer(value);setOlder([]);setCursor(undefined);setData(old=>old?{...old,messages:[],operations:[],draft:null}:old);};
  const changeApp=(value:string|null)=>{if(value!==app){changePeer(undefined);setData(null);}setApp(value);};
  const lease=meetingSnapshot().lease?.leaseId??'';
  const registered=phoneApps();
@@ -58,16 +58,17 @@ useSyncExternalStore(subscribePhoneApps,phoneRevision);
   if(!active)return;
   let stopped=false,timer:ReturnType<typeof setTimeout>;let request:AbortController;
   const poll=async()=>{
+   const requested=revision.current;
    request=new AbortController();
    const timeout=setTimeout(()=>request.abort(),8000);
-   try{const next=await phoneSnapshot(channelPeer,undefined,request.signal,channelApp);if(stopped)return;
+   try{const next=await phoneSnapshot(channelPeer,undefined,request.signal,channelApp);if(stopped||revision.current!==requested)return;
     const identity=JSON.stringify([channelApp??'momo-qq',next.accountKey]);
     const changed=phoneIdentityChanged(accountRef.current,identity);
     if(changed){revision.current++;setPeer(undefined);setOlder([]);setCursor(undefined);}
     // The launcher list belongs to the session, independent of the selected app or peer.
     setChannelApps(next.apps);
     accountRef.current=identity;setData(old=>({...next,messages:changed?[]:mergePhoneMessages(old?.messages??[],next.messages)}));setFailed(false);
-   }catch{if(!stopped){setFailed(true);setData(null);}}
+   }catch{if(!stopped&&revision.current===requested){setFailed(true);setData(null);}}
    clearTimeout(timeout);if(!stopped)timer=setTimeout(poll,session.open?300:1000);
   };void poll();return()=>{stopped=true;clearTimeout(timer);request?.abort();};
  },[active,channelPeer,channelApp,lease]);
@@ -77,12 +78,12 @@ useSyncExternalStore(subscribePhoneApps,phoneRevision);
   const fresh=!!event&&seenActivity.current!==event;
   if(event)seenActivity.current=event;
   const target=busyApp??(fresh?lastApp:undefined);
-  const next=autoPhone(session.open,session.suppressed,!!target,attention.focus);
+  const next=autoPhone(session.open,session.suppressed,!!target && target.source!=='qq',attention.focus);
   if(next&&!session.open){session.open=true;setOpen(true);changeApp(target?.id??null);const peerId=busyApp?activity?.peerId:lastActivity?.peerId;if(peerId)changePeer(peerId);}
  },[active,busyApp?.id,attention.focus,lastActivity?.eventId,lastApp?.id]);
  // Activity changes may select a channel, but never replace an open built-in.
  useEffect(()=>{
-  if(active&&open&&!builtin&&busyApp){changeApp(busyApp.id);if(activity?.peerId)changePeer(activity.peerId);}
+  if(active&&open&&!builtin&&busyApp&&busyApp.source!=='qq'){changeApp(busyApp.id);if(activity?.peerId)changePeer(activity.peerId);}
  },[active,open,activity?.runId,activity?.peerId,busyApp?.id]);
  useEffect(()=>{if(session.lease===lease){session.app=app;session.peer=peer;}},[lease,app,peer]);
  const present=(value:boolean)=>{onVisibilityChange?.(value);document.querySelector('.app-stage')?.setAttribute('data-phone-present',String(value));};

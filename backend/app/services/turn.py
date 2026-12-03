@@ -406,6 +406,8 @@ def react(
     llm_cfg = state["settings"]["llm"]
     usage: dict[str, Any] = {}  # 末次调用的用量（压缩阈值判定用）
     splitter = SentenceStream()
+    qq_sentences: list[str] = []
+    qq_preview_sealed = False
     seq = 0
 
     def cancelled(*,refresh=False):
@@ -414,15 +416,16 @@ def react(
     def take(sent: Sentence) -> TurnEvent | None:
         """成句 → 落账 → 句事件；None = 代际漂移（读档/打断），调用方应停止。"""
         nonlocal seq
+        text = (sent.raw or sent.text) if source == "qq" else sent.text
         if cancelled() or (
-            sent.text and not checkpoint.append_sentence(sent.text, gen, at)
+            text and not checkpoint.append_sentence(text, gen, at)
         ):
             return None
         ev: TurnEvent = {
             "t": "sentence",
             "generation": gen,
             "no": seq,
-            "text": sent.text,
+            "text": text,
             "cues": [
                 {"id": f"{seq}:{i}", "offset": c.offset, **payload}
                 for i, c in enumerate(sent.cues)
@@ -432,6 +435,8 @@ def react(
             **checkpoint.event_metadata(gen, at),
         }
         seq += 1
+        if source == "qq" and text and not qq_preview_sealed:
+            qq_sentences.append(text)
         return ev
 
     game_ack_only = False
@@ -498,12 +503,23 @@ def react(
                         # provider serialization. Hold this short final reply
                         # until it can be checked across arbitrary SSE chunks.
                         if game_ack_only:continue
-                        if source == "qq": runtime.append_phone_draft(current_run.get(), delta)
                         for sent in splitter.push(delta):
                             out = take(sent)
                             if out is None:
                                 return
                             yield out
+                        if source == "qq" and not qq_preview_sealed:
+                            from .qq_reply import group_reply
+                            try:
+                                sealed = group_reply(qq_sentences)
+                                qq_preview_sealed = len(sealed) > 1
+                                preview = sealed if qq_preview_sealed else group_reply([*qq_sentences, splitter.preview()])
+                            except ValueError:
+                                # The channel limit is handled before delivery.
+                                qq_preview_sealed = True
+                            else:
+                                if preview:
+                                    runtime.set_phone_draft(current_run.get(), 0, preview[0].text, "typing")
                     elif ev["type"] == "tool_calls":
                         calls = ev["calls"]
                 prompt_tokens = usage.get("prompt_tokens")

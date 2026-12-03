@@ -191,3 +191,40 @@ def test_push_empty_is_noop():
     st = SentenceStream()
     assert st.push("") == []
     assert st.flush() == []
+
+
+def test_qq_segments_keep_short_replies_and_preserve_paragraph_text():
+    from app.services.qq_reply import group_reply
+
+    assert [part.text for part in group_reply(["Hi.", " How are you?"])] == ["Hi. How are you?"]
+    text = [
+        "Here's the first paragraph with enough context for a standalone message.",
+        "\n\nThe second paragraph is a separate thought and keeps its spacing.",
+        " It ends here.",
+    ]
+    segments = group_reply(text)
+    assert [p.text for p in segments] == [text[0], (text[1] + text[2]).strip()]
+    assert "".join("".join(text)[p.start:p.end] for p in segments) == "".join(text)
+
+
+def test_qq_segments_do_not_split_code_fence_even_after_sentence_boundaries():
+    from app.services.qq_reply import group_reply
+
+    parts = ["Start here.\n\n", "```python\n", "x = 3.14\n", "print(x)\n", "```\n", "End."]
+    expected = "```python\nx = 3.14\nprint(x)\n```"
+    assert any(expected in p.text for p in group_reply(parts))
+
+
+@pytest.mark.parametrize("first,second", [
+    ("这次我想先把书桌上的材料整理一下，把资料放回手边的盒子里。", "第二件事是把明天要用的笔记单独放在包里。"),
+    ("最初に、机の上にある資料を分類して、取り出しやすい順番に並べてみよう。", "それから、明日使うノートだけ別にまとめておくね。"),
+])
+def test_qq_paragraph_boundaries_survive_arbitrary_model_chunks(first, second):
+    from app.services.qq_reply import group_reply
+
+    original = first + "\n\n" + second
+    for width in (1, 5, len(original)):
+        stream = SentenceStream()
+        sentences = [part for n in range(0, len(original), width) for part in stream.push(original[n:n + width])]
+        sentences += stream.flush()
+        assert [part.text for part in group_reply([sent.raw for sent in sentences])] == [first, second]
