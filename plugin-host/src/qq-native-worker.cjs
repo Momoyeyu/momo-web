@@ -609,7 +609,10 @@ function createNativeWorker({ api, dataRoot, send, emojiDir, now = Date.now, onI
       requireConnection();
       uid = await get();
     }
-    if (!isUid(uid) || uid === self.uid) throw issue('PEER_UNVERIFIED');
+    if (!isUid(uid) || uid === self.uid) {
+      diagnostic('contact_lookup', 1);
+      throw issue('PEER_UNVERIFIED');
+    }
     return uid;
   }
   async function readFriendRemark(uid, requireConnection) {
@@ -618,7 +621,7 @@ function createNativeWorker({ api, dataRoot, send, emojiDir, now = Date.now, onI
     const remarks = await service.getBuddyRemark([uid]);
     requireConnection();
     if (!(remarks instanceof Map)) throw issue('PROVIDER_REJECTED');
-    return typeof remarks.get(uid) === 'string' ? remarks.get(uid) : '';
+    return typeof remarks.get(uid) === 'string' ? remarks.get(uid) : undefined;
   }
   async function fullAction(action,p,echo,requireConnection,admission){
     await verifyLiveIdentity();requireConnection();
@@ -642,15 +645,28 @@ function createNativeWorker({ api, dataRoot, send, emojiDir, now = Date.now, onI
         }
         throw issue('OUTCOME_UNKNOWN');
       }
-      const remark = await readFriendRemark(uid, requireConnection);
-      if (!isFriend(uid) && !remark) throw issue('PEER_UNVERIFIED');
+      let remark = await readFriendRemark(uid, requireConnection);
+      if (!isFriend(uid) && !remark && typeof session.getBuddyService().getBuddyListV2 === 'function') {
+        await session.getBuddyService().getBuddyListV2('0', true, 0);
+        requireConnection();
+        remark = await readFriendRemark(uid, requireConnection);
+      }
       const records = await session.getProfileService().getCoreAndBaseInfo('nodeStore', [uid]);
       requireConnection();
       const profile = records instanceof Map ? records.get(uid) : null;
       const core = profile?.coreInfo ?? profile;
       if ((core?.uin && core.uin !== '0' && String(core.uin) !== p.peerId) ||
-          (core?.uid && core.uid !== uid)) throw issue('PEER_UNVERIFIED');
-      reply(echo, { peerId: p.peerId, nickname: trimText(core?.nick, 160), remark: trimText(remark ?? core?.remark, 160) });
+          (core?.uid && core.uid !== uid)) {
+        diagnostic('contact_lookup', 2);
+        throw issue('PEER_UNVERIFIED');
+      }
+      const label = trimText(remark ?? core?.remark, 160);
+      if (!isFriend(uid) && !label) {
+        diagnostic('contact_lookup', 3);
+        throw issue('PEER_UNVERIFIED');
+      }
+      diagnostic('contact_lookup', label ? 4 : 5);
+      reply(echo, { peerId: p.peerId, nickname: trimText(core?.nick, 160), remark: label });
       return;
     }
     if(action==='contacts.list'){
