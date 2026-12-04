@@ -123,3 +123,40 @@ def test_destination_inside_git_checkout_is_rejected(package, tmp_path):
     (checkout / ".git").mkdir()
     with pytest.raises(stage.PreparationError, match="Git checkout"):
         stage.prepare(**args(package, checkout / "resources"))
+
+
+@pytest.mark.skipif(not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt profile")
+def test_qq_profile_allows_system_resolver_socket_only(tmp_path):
+    """The QQ CDN uses DNS even when the messaging transport already works."""
+    import socket
+    import subprocess
+
+    resolver = Path("/private/var/run/mDNSResponder")
+    if not resolver.is_socket():
+        pytest.skip("macOS system resolver is unavailable")
+    private = tmp_path.resolve()
+    # AF_UNIX paths have a short platform limit; keep the control socket in /tmp.
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="qq-dns-", dir="/private/tmp") as sockets:
+        other = str(Path(sockets) / "unrelated.sock")
+        params = {"USER_HOME": str(Path.home()), "PRIVATE_ROOT": str(private), "CANARY_PATH": str(private / "canary")}
+        params.update({f"ANCESTOR_{i}": str(private.parent) for i in range(16)})
+        cli = ["/usr/bin/sandbox-exec"]
+        for key, value in params.items():
+            cli.extend(["-D", f"{key}={value}"])
+        profile = Path(__file__).resolve().parents[1] / "plugin-host/native/macos/isolation.sb"
+        with socket.socket(socket.AF_UNIX) as listener:
+            listener.bind(other)
+            listener.listen(1)
+            subprocess.run([*cli, "-f", str(profile), "/usr/bin/python3", "-I", "-c", """
+import socket, sys
+with socket.socket(socket.AF_UNIX) as s:
+    s.connect(sys.argv[1])
+with socket.socket(socket.AF_UNIX) as s:
+    try:
+        s.connect(sys.argv[2])
+    except PermissionError:
+        pass
+    else:
+        raise SystemExit("unrelated local socket reachable")
+""", str(resolver), other], cwd=private, check=True, timeout=10)

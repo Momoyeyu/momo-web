@@ -137,6 +137,14 @@ uv run --project backend --frozen python -m pytest scripts/test_prepare_qq_runti
 
 同机实际重启检查已确认：title 待机时原生引擎未启动；只点击 Boot 后，原生账号与消息通路自行恢复，账号配置指纹不变，完成发送计数仍为 5，没有调用手动登录/连接接口，也没有重发旧消息。专注及返回 title 的检查均保留账号登录，业务按各自状态暂停。
 
+## 表情收藏与消息类型回归
+
+`qq_read` 的 `favorite_stickers` 读取当前登录账号的 QQ 原生收藏，`sticker_preview` 按返回的标识预览原图。`qq_manage.collect_sticker` 需要当前可访问会话中确切的消息和元素标识。成功结果来自 QQ 收藏列表回读。`qq_send` 使用单个 `sticker` 消息段，发送前重新检查该账号的收藏。自定义表情和商城表情分别使用 QQ 的原生消息类型。
+
+macOS 运行策略显式允许系统解析器的 Unix 套接字 `/private/var/run/mDNSResponder`。验收应分别检查收藏列表、实际图片解码、模型输入、收藏写入回读和发件平台回执。仅靠列表返回和普通图片发送无法覆盖这些阶段。
+
+`backend/tests/test_qq_actions_integration.py` 包含逐类私聊和群聊入站矩阵，以及图片、文件、语音、收藏表情的原生 SDK 替身回归。视频文件传输和视频画面理解分开验证。真实账号写入使用明确指定的测试对象和自制素材。
+
 ## 固定源码参考
 
 - [Electron 37.1 Node 初始化](https://github.com/electron/electron/blob/v37.1.0/shell/app/node_main.cc)

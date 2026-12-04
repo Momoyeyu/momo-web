@@ -679,7 +679,7 @@ test('native image download accepts the verified message cache path returned by 
 
 test('market and system faces resolve authenticated element artwork, ignoring arbitrary URLs', async t=>{
   const f=fixture();await f.auth();
-  const pixels=Buffer.from('GIF89a');
+  const pixels=Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==','base64');
   const urls=[];
   t.mock.method(globalThis,'fetch',async url=>{urls.push(url);return new Response(pixels);});
   const hash='a'.repeat(32);
@@ -694,9 +694,10 @@ test('market and system faces resolve authenticated element artwork, ignoring ar
     await f.worker.request('onebot',{action:'media.incoming',params:{peerId:'654321',messageId:'received',elementId},echo:elementId});
     const result=f.frames.find(frame=>frame.event==='onebot'&&frame.data.echo===elementId);
     assert.equal(result?.data.data.dataBase64,pixels.toString('base64'));
+    assert.equal(result?.data.data.mime,'image/gif');
   }
   assert.deepEqual(urls,[`https://gxh.vip.qq.com/club/item/parcel/item/aa/${hash}/raw300.gif`,
-    'https://qzonestyle.gtimg.cn/qzone/em/e100.gif','https://qzonestyle.gtimg.cn/qzone/em/e100.gif',
+    'https://qzonestyle.gtimg.cn/qzone/em/e100.gif',
     'https://media.giphy.com/media/synthetic123/giphy.gif']);
 });
 
@@ -772,4 +773,179 @@ test('conversation names batch verifiable friends and joined groups with the aut
     {peerId:'group:77777',groupName:'Joined group'},
   ]});
   assert.equal(friendReads,1);
+});
+
+test('QQ favorite shelf references are account native, scoped, confirmed and preserve GIF sends', async t=>{
+  const fs=await import('node:fs'), os=await import('node:os'), path=await import('node:path'), crypto=await import('node:crypto');
+  const dataRoot=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'momo-qq-favorites-')));
+  t.after(()=>fs.rmSync(dataRoot,{recursive:true,force:true}));
+  const f=fixture({dataRoot});await f.auth();
+  const bytes=Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64');
+  const md5=crypto.createHash('md5').update(bytes).digest('hex');
+  const shelf=[];
+  f.msg.fetchFavEmojiList=async(start,count,backward,refresh)=>{
+    assert.equal(start,'');assert.ok(count>0);assert.equal(backward,true);assert.equal(refresh,true);
+    return {result:0,emojiInfoList:shelf.slice(0,count)};
+  };
+  const dir=path.join(dataRoot,'nt_data','Pic');
+  fs.mkdirSync(dir,{recursive:true});
+  const source=path.join(dir,'from-peer.gif');fs.writeFileSync(source,bytes);
+  f.msg.getMsgsByMsgId=async()=>({result:0,msgList:[{
+    chatType:1,peerUid:'u_peer',senderUid:'u_peer',senderUin:'654321',msgId:'120',
+    elements:[{elementId:'130',elementType:2,picElement:{sourcePath:source,fileSize:String(bytes.length),md5HexStr:md5}}]
+  }]});
+  let adds=0;
+  f.msg.addFavEmoji=async opts=>{
+    adds++;assert.equal(opts.md5,md5);assert.deepEqual(fs.readFileSync(opts.emojiPath),bytes);
+    shelf.push({md5,desc:'测试动图',resId:'opaque-res',emoOriginalPath:source});
+    return null; // Native acceptance must be established by reading the shelf.
+  };
+  async function action(name,params,echo){
+    await f.worker.request('onebot',{action:name,params,echo});
+    return f.frames.find(x=>x.event==='onebot'&&x.data?.echo===echo)?.data;
+  }
+  const input={peerId:'654321',messageId:'120',elementId:'130'};
+  const first=await action('stickers.collect',input,'collect');
+  const id=first.data.stickerId;assert.match(id,/^[a-f0-9]{64}$/);
+  assert.deepEqual((await action('stickers.collect',input,'again')).data,first.data);assert.equal(adds,1);
+  assert.deepEqual((await action('stickers.list',{limit:10},'list')).data,{stickers:[{stickerId:id,name:'测试动图'}]});
+  const preview=await action('stickers.preview',{stickerId:id},'preview');
+  assert.equal(preview.data.mime,'image/gif');assert.deepEqual(Buffer.from(preview.data.dataBase64,'base64'),bytes);
+  await expectNativeRejected(f,{action:'stickers.preview',params:{stickerId:'a'.repeat(64)},echo:'missing-preview'},'PEER_UNVERIFIED');
+  await expectNativeRejected(f,{action:'stickers.collect',params:{...input,elementId:'404'},echo:'foreign'},'PEER_UNVERIFIED');
+  const msg={peerId:'654321',parts:[{type:'sticker',stickerId:id}]};
+  await action('message.send',msg,'send-favorite');
+  const sent=f.calls.find(x=>x[0]==='send');assert.ok(sent);
+  const pic=sent[3][0];assert.equal(pic.elementType,2);
+  assert.equal(pic.picElement.picType,2000);assert.equal(pic.picElement.picSubType,1);
+  assert.deepEqual(fs.readFileSync(pic.picElement.sourcePath),bytes);
+  f.messages().onMsgInfoListUpdate([{chatType:1,peerUid:'u_peer',senderUid:'u_self',guildId:sent[2].guildId,sendStatus:2,msgId:'1234'}]);
+  assert.equal(f.frames.find(x=>x.event==='onebot'&&x.data?.echo==='send-favorite').data.data.message_id,'1234');
+  shelf.length=0;
+  await expectNativeRejected(f,{action:'message.send',params:msg,echo:'deleted-favorite'},'PEER_UNVERIFIED');
+  assert.equal(f.calls.filter(x=>x[0]==='send').length,1);
+});
+
+test('a content-verified QQ custom sticker uses its local original when the SDK emits no download callback',async t=>{
+  const fs=await import('node:fs'),os=await import('node:os'),path=await import('node:path');
+  const {createHash}=await import('node:crypto');
+  const dataRoot=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'momo-sticker-cache-')));
+  t.after(()=>fs.rmSync(dataRoot,{recursive:true,force:true}));
+  const f=fixture({dataRoot});await f.auth();
+  const bytes=Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==','base64');
+  const md5=createHash('md5').update(bytes).digest('hex');
+  const dir=path.join(dataRoot,'nt_data','Emoji','emoji-recv','Ori');
+  fs.mkdirSync(dir,{recursive:true});
+  const sourcePath=path.join(dir,md5+'.gif');fs.writeFileSync(sourcePath,bytes);
+  fs.linkSync(sourcePath,path.join(dir,'original.gif'));
+  const element={elementType:2,elementId:'sticker-pic',picElement:{picSubType:1,summary:'custom face',
+    fileName:md5+'.gif',fileSize:String(bytes.length),md5HexStr:md5,sourcePath}};
+  f.msg.getMsgsByMsgId=()=>({result:0,msgList:[{chatType:1,peerUid:'u_peer',msgId:'received',elements:[element]}]});
+  let downloads=0;
+  f.msg.downloadRichMedia=opts=>{
+    downloads++;fs.writeFileSync(opts.filePath,bytes);
+    queueMicrotask(()=>f.messages().onRichMediaDownloadComplete({msgId:opts.msgId,msgElementId:opts.elementId,fileErrCode:0,filePath:opts.filePath}));
+  };
+  const read=async echo=>{
+    await f.worker.request('onebot',{action:'media.incoming',params:{peerId:'654321',messageId:'received',elementId:element.elementId},echo});
+    const answer=f.frames.find(frame=>frame.data?.echo===echo);
+    assert.equal(answer.data.data.dataBase64,bytes.toString('base64'));
+    assert.equal(answer.data.data.mime,'image/gif');
+  };
+  await read('cached');assert.equal(downloads,0);
+  fs.writeFileSync(sourcePath,'partially downloaded');
+  await read('corrupt');assert.equal(downloads,1);
+  f.messages().onRecvMsg([inboundRecord({msgId:'incoming-pic',elements:[element]})]);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(inboundEvents(f).at(-1).data.message_parts[0].type,'sticker');
+});
+
+test('vision can use the official market preview if the original is unavailable; collection still requires the original',async t=>{
+  const f=fixture();await f.auth();
+  const emojiId='a'.repeat(32), elementId='market';
+  const pixels=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jhb8AAAAASUVORK5CYII=','base64');
+  const requests=[];
+  t.mock.method(globalThis,'fetch',async url=>{
+    requests.push(url);
+    return url.endsWith('/raw300.gif')?new Response('GIF89a'):new Response(pixels);
+  });
+  f.msg.getMsgsByMsgId=()=>({result:0,msgList:[{chatType:1,peerUid:'u_peer',msgId:'received',
+    elements:[{elementType:11,elementId,marketFaceElement:{emojiId:emojiId.toUpperCase(),faceName:'heart'}}]}]});
+  const params={peerId:'654321',messageId:'received',elementId};
+  await f.worker.request('onebot',{action:'media.incoming',params,echo:'vision'});
+  const result=f.frames.find(frame=>frame.data?.echo==='vision').data;
+  assert.equal(result.data.mime,'image/png');
+  assert.equal(result.data.dataBase64,pixels.toString('base64'));
+  await expectNativeRejected(f,{action:'media.fetch',params,echo:'original'},'PROVIDER_REJECTED');
+  assert.ok(requests.every(url=>url.startsWith('https://gxh.vip.qq.com/club/item/parcel/item/aa/'+emojiId+'/')));
+});
+
+test('a market favorite sends its authenticated pack element; missing or mismatched key never sends an image', async()=>{
+  const f=fixture();await f.auth();
+  const row={eId:'a'.repeat(32),epId:'23001',isMarkFace:true,desc:'商城测试'};
+  f.msg.fetchFavEmojiList=()=>({result:0,emojiInfoList:[row]});
+  await f.worker.request('onebot',{action:'stickers.list',params:{limit:2},echo:'shelf'});
+  const [{stickerId}]=f.frames.find(x=>x.data?.echo==='shelf').data.data.stickers;
+  const params={peerId:'654321',parts:[{type:'sticker',stickerId}]};
+  f.msg.getFavMarketEmoticonInfo=async()=>({emojiId:'b'.repeat(32),emojiPackageId:23001,key:'wrong'});
+  await expectNativeRejected(f,{action:'message.send',params,echo:'wrong-market-key'},'PROVIDER_REJECTED');
+  assert.equal(f.calls.filter(x=>x[0]==='send').length,0);
+  f.msg.getFavMarketEmoticonInfo=async(pack,id)=>({emojiId:id,emojiPackageId:pack,key:'provider-key'});
+  await f.worker.request('onebot',{action:'message.send',params,echo:'market'});
+  const sent=f.calls.find(x=>x[0]==='send');
+  assert.deepEqual(sent[3],[{elementType:11,elementId:'',marketFaceElement:{
+    emojiId:row.eId,emojiPackageId:23001,key:'provider-key',faceName:'商城测试'}}]);
+  f.messages().onMsgInfoListUpdate([{chatType:1,peerUid:'u_peer',senderUid:'u_self',guildId:sent[2].guildId,sendStatus:2,msgId:'8881'}]);
+  assert.equal(f.frames.find(x=>x.event==='onebot'&&x.data?.echo==='market').data.data.message_id,'8881');
+});
+
+test('native collection requires shelf confirmation, distinguishes refusal from lost acknowledgement and cleans staging',async t=>{
+  const fs=await import('node:fs'), os=await import('node:os'), path=await import('node:path'), crypto=await import('node:crypto');
+  const dataRoot=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'momo-qq-favorite-confirm-')));
+  t.after(()=>fs.rmSync(dataRoot,{recursive:true,force:true}));
+  const f=fixture({dataRoot});await f.auth();
+  const bytes=Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64');
+  const source=path.join(dataRoot,'nt_data','Pic','source.gif');
+  fs.mkdirSync(path.dirname(source),{recursive:true});fs.writeFileSync(source,bytes);
+  f.msg.fetchFavEmojiList=()=>({result:0,emojiInfoList:[]});
+  f.msg.getMsgsByMsgId=()=>({result:0,msgList:[{chatType:1,peerUid:'u_peer',msgId:'12',elements:[
+    {elementType:2,elementId:'13',picElement:{sourcePath:source,fileSize:String(bytes.length),md5HexStr:crypto.createHash('md5').update(bytes).digest('hex')}}
+  ]}]});
+  let adds=0;
+  const params={peerId:'654321',messageId:'12',elementId:'13'};
+  f.msg.addFavEmoji=()=>{adds++;return{result:1};};
+  await expectNativeRejected(f,{action:'stickers.collect',params,echo:'denied'},'PROVIDER_REJECTED');
+  f.msg.addFavEmoji=()=>{adds++;return{result:0};};
+  await assert.rejects(f.worker.request('onebot',{action:'stickers.collect',params,echo:'unconfirmed'}),{code:'OUTCOME_UNKNOWN'});
+  assert.equal(adds,2);assert.deepEqual(fs.readdirSync(path.join(dataRoot,'outbox')),[]);
+  assert.ok(!f.frames.some(x=>x.data?.echo==='unconfirmed'&&x.data?.status==='ok'));
+});
+
+test('cloud favorite preview enforces provider origin, digest and real image data',async t=>{
+  const f=fixture();await f.auth();
+  const bytes=Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64');
+  const crypto=await import('node:crypto');
+  const row={md5:crypto.createHash('md5').update(bytes).digest('hex'),url:'https://p.qpic.cn/test/sticker'};
+  let actual=bytes,requests=0;
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    assert.equal(String(url),'https://p.qpic.cn/test/sticker');
+    assert.equal(options.redirect,'error');
+    requests++;
+    return new Response(actual);
+  });
+  f.msg.fetchFavEmojiList=()=>({result:0,emojiInfoList:[row]});
+  await f.worker.request('onebot',{action:'stickers.list',params:{limit:1},echo:'remote-shelf'});
+  const [{stickerId}]=f.frames.find(x=>x.data?.echo==='remote-shelf').data.data.stickers;
+  const preview={action:'stickers.preview',params:{stickerId}};
+  actual=Buffer.from('not an image');
+  await expectNativeRejected(f,{...preview,echo:'invalid-cloud-file'},'PROVIDER_REJECTED');
+  actual=Buffer.from(bytes);actual.writeUInt16LE(2,6);
+  await expectNativeRejected(f,{...preview,echo:'other-cloud-file'},'PROVIDER_REJECTED');
+  row.url='https://example.org/test/sticker';const before=requests;
+  await expectNativeRejected(f,{...preview,echo:'foreign-provider'},'PROVIDER_REJECTED');
+  assert.equal(requests,before);
+  row.url='http://p.qpic.cn/test/sticker';actual=bytes;
+  await f.worker.request('onebot',{...preview,echo:'cloud-original'});
+  const cloud=f.frames.find(x=>x.data?.echo==='cloud-original').data.data;
+  assert.equal(cloud.mime,'image/gif');assert.deepEqual(Buffer.from(cloud.dataBase64,'base64'),bytes);
 });

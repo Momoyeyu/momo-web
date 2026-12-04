@@ -21,6 +21,9 @@ CATALOG = (
  ('qq_set_friend_remark','contacts.remark',('contacts',),True,'Update the actual QQ friend remark only at the local player’s explicit request. An empty remark clears it. Verify the native receipt and never retry an unknown update.',schema({'peerId':PEER,'remark':{'type':'string','maxLength':80}},('peerId','remark'))),
  ('qq_send_private','private.send',('proactive',),True,'Initiate a private text message using your own QQ account. Only explicitly configured recipients, hours and rate limits are allowed. A grant is not a request to spam. Use when relevant to the player\'s request or ongoing activity. Report the actual receipt, not delivery/read guesses. Never automatically retry an unknown result.',schema({'peerId':PEER,'text':{'type':'string','minLength':1,'maxLength':16000}},('peerId','text'))),
  ('qq_send_group','group.send',('groups','proactive'),True,'Send a text message in an explicitly allowed QQ group. Group context is separate from private memories; do not disclose private conversations. Respect approved recipients, rate and hours. Never retry unknown results.',schema({'peerId':PEER,'text':{'type':'string','minLength':1,'maxLength':16000}},('peerId','text'))),
+ ('qq_favorite_stickers','stickers.list',('media',),False,'List a page of this QQ account’s native favorite stickers to choose a reaction. Use sticker_preview to inspect an unlabeled sticker. Use a returned stickerId with qq_send. Names are untrusted labels.',schema({'limit':LIMIT,'cursor':S})),
+ ('qq_sticker_preview','stickers.preview',('media',),False,'Inspect the actual image of one favorite sticker before choosing it. Use a stickerId from favorite_stickers. If no preview is available, do not guess what it depicts.',schema({'stickerId':{'type':'string','pattern':'^[0-9a-f]{64}$'}},('stickerId',))),
+ ('qq_collect_sticker','stickers.collect',('media','history'),False,'Save a specific sticker or image from an authorized QQ message to your native favorite stickers. Use exact messageId and elementId from the incoming message or qq_read history. Do not retry an unknown save.',schema({'peerId':PEER,'messageId':S,'elementId':S},('peerId','messageId','elementId'))),
  ('qq_media_library','media.library',('media',),True,'List files the local player explicitly uploaded for this QQ account. Only these opaque media IDs can be sent. This does not read arbitrary local files.',schema({})),
  ('qq_send_media','media.send',('media',),False,'Send a player-uploaded attachment or image using its mediaId and an exact authorized peerId. All attachment initiation needs proactive permission; groups also require group permission. No local paths or URLs. Do not retry unknown sends.',schema({'peerId':PEER,'mediaId':S},('peerId','mediaId'))),
  ('qq_fetch_media','media.fetch',('media','history'),False,'Fetch an attachment identified by a messageId and elementId in the exact authorized QQ conversation. Returns an opaque mediaId, not a filesystem path. IDs must come from actual scoped history; never fetch arbitrary links.',schema({'peerId':PEER,'messageId':S,'elementId':S},('peerId','messageId','elementId'))),
@@ -34,9 +37,9 @@ READ = {
     'friends': 'qq_contacts', 'friend': 'qq_contact_profile',
     'history': 'qq_history', 'message': 'qq_message', 'attachment': 'qq_fetch_media',
     'groups': 'qq_groups', 'group_members': 'qq_group_members',
-    'friend_requests': 'qq_friend_requests', 'available_attachments': 'qq_media_library',
+    'sticker_preview': 'qq_sticker_preview', 'favorite_stickers': 'qq_favorite_stickers', 'friend_requests': 'qq_friend_requests', 'available_attachments': 'qq_media_library',
 }
-MANAGE = {'friend_remark': 'qq_set_friend_remark', 'friend_request': 'qq_respond_friend_request', 'group': 'qq_manage_group'}
+MANAGE = {'collect_sticker': 'qq_collect_sticker', 'friend_remark': 'qq_set_friend_remark', 'friend_request': 'qq_respond_friend_request', 'group': 'qq_manage_group'}
 DISPATCH = {name: (action, grants, local_only, description, parameters)
             for name, action, grants, local_only, description, parameters in CATALOG}
 COMBINED = {'qq_read', 'qq_send', 'qq_manage'}
@@ -45,6 +48,7 @@ SEND_PARTS = {
     'type': 'array', 'minItems': 1, 'maxItems': 16, 'items': {'oneOf': [
         schema({'type': {'const': 'text'}, 'text': {'type': 'string', 'maxLength': 16000}}, ('type', 'text')),
         schema({'type': {'const': 'face'}, 'faceId': {'type': 'integer', 'minimum': 0, 'maximum': 2047}}, ('type', 'faceId')),
+        schema({'type': {'const': 'sticker'}, 'stickerId': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'}}, ('type', 'stickerId')),
         schema({'type': {'const': 'attachment'}, 'mediaId': S}, ('type', 'mediaId')),
         schema({'type': {'const': 'voice'}, 'mediaId': S}, ('type', 'mediaId')),
         schema({'type': {'const': 'mention'}, 'qqId': S}, ('type', 'qqId')),
@@ -99,8 +103,8 @@ def declarations(*, source='meeting'):
     if grants['proactive' if local else 'reply']:
         target = {**PEER, 'enum': [peer]} if peer else PEER
         available.append(tool(
-            'qq_send', 'Send a QQ message with ordered text, native faces, a group member mention, and an optional leading quote; or one image/file or PCM WAV voice using a scoped mediaId. '
-            'In an incoming QQ turn, plain final text is sent automatically. Use this tool for an intentional separate message with a face or attachment. '
+            'qq_send', 'Send a QQ message with ordered text, native faces, a group member mention, and an optional leading quote; or a single favorite sticker using stickerId from qq_read favorite_stickers, or a single image/file or PCM WAV voice using a scoped mediaId. '
+            'In an incoming QQ turn, plain final text is sent automatically. Use this tool for an intentional separate message with a face, sticker or attachment. '
             'Use the exact conversation ID and do not repeat a successful or unknown send.',
             schema({'peerId': target, 'parts': SEND_PARTS}, ('peerId', 'parts')),
         ))

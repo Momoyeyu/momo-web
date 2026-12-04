@@ -401,6 +401,86 @@ def sdk_incoming_record(tmp_path, record):
         time.sleep(.01)
 
 
+
+# ElementType from the QQNT adapter, including records for which QQ exposes
+# only an event notice. Native SDK callbacks travel through the real worker,
+# Cordis, Python inbox and the same QQ envelope supplied to model inference.
+@pytest.mark.parametrize("group", [False, True], ids=["private", "group"])
+def test_message_type_matrix_reaches_model_input(monkeypatch, request, tmp_path, group):
+    from app.services import qq_context
+
+    monkeypatch.setenv("QQ_FIXTURE_INCOMING", "1")
+    request.getfixturevalue("full_chain")
+    cases = [
+        (0, "unknown", {}), (1, "text", {"textElement": {"content": "fixture text"}}),
+        (1, "link", {"textElement": {"content": "fixture link", "linkInfo": {"url": "https://example.org/"}}}),
+        (1, "mention", {"textElement": {"content": "@peer", "atType": 2, "atUid": "40004"}}),
+        (2, "image", {"picElement": {"fileName": "fixture.png", "fileSize": "70"}}),
+        (2, "sticker", {"picElement": {"picSubType": 1, "fileName": "reaction.gif", "fileSize": "96"}}),
+        (3, "file", {"fileElement": {"fileName": "fixture.txt", "fileSize": "13"}}),
+        (3, "image", {"fileElement": {"fileName": "fixture.webp", "fileSize": "32"}}),
+        (4, "audio", {"pttElement": {"fileName": "fixture.silk", "fileSize": "1024"}}),
+        (5, "video", {"videoElement": {"fileName": "fixture.mp4", "fileSize": "1024"}}),
+        (6, "face", {"faceElement": {"faceIndex": 14, "faceText": "微笑"}}),
+        (7, "quote", {"replyElement": {"replayMsgId": "89999"}}),
+        (8, "system", {"grayTipElement": {"subElementType": 0}}), (9, "payment", {"walletElement": None}),
+        (10, "card", {"arkElement": {"bytesData": '{"prompt":"fixture card","extra":"hidden-field"}'}}),
+        (11, "sticker", {"marketFaceElement": {"emojiId": "a" * 32, "faceName": "fixture"}}),
+        (12, "gift", {}), (13, "long_message", {}),
+        (14, "markdown", {"markdownElement": {"content": "**fixture**"}}),
+        (15, "animation", {"giphyElement": {"id": "fixture"}}),
+        (16, "forward", {}), (17, "interactive", {}), (18, "gift", {}),
+        (19, "calendar", {"calendarElement": {"summary": "fixture calendar"}}), (20, "game", {}), (21, "call", {"avRecordElement": {"text": "fixture call"}}), (22, "feed", {}),
+        (23, "online_file", {"tofuRecordElement": {"descriptionContent": "fixture online_file"}}), (24, "bubble", {}), (25, "activity", {}),
+        (26, "online_file", {}), (27, "face", {"faceBubbleElement": {"yellowFaceInfo": {"index": 14}}}),
+        (28, "location", {"shareLocationElement": {"text": "fixture location", "ext": "hidden-field"}}), (29, "task", {"taskTopMsgElement": {"msgTitle": "fixture task"}}), (30, "folder", {}),
+        (43, "recommended", {}), (44, "action", {}), (777, "unknown", {}),
+    ]
+    if group:
+        cases.append((1, "mention_all", {"textElement": {"content": "@全体成员", "atType": 1}}))
+    preview_kinds = {"card", "calendar", "call", "location", "task"}
+    peer = "group:30003" if group else "20002"
+    for index, (native_type, kind, payload) in enumerate(cases):
+        message_id = str(75000 + index)
+        element_id = str(65000 + index)
+        sdk_incoming_record(tmp_path, {
+            "chatType": 2 if group else 1, "peerUid": "30003" if group else "u_peer",
+            "peerUin": "30003" if group else "20002", "senderUid": "u_peer", "senderUin": "20002",
+            "msgId": message_id, "msgTime": str(int(time.time())),
+            "elements": [{"elementType": native_type, "elementId": element_id, **payload}],
+        })
+        deadline = time.monotonic() + 3
+        while not (rows := db.query("SELECT run_id FROM inbox WHERE peer_id=? AND json_extract(qq_metadata,'$.providerMessageId')=?",
+                                    (peer, message_id))):
+            assert time.monotonic() < deadline, (native_type, kind, "lost at ingress")
+            time.sleep(.02)
+        stored = db.query("SELECT * FROM inbox WHERE run_id=?", (rows[0]["run_id"],))[0]
+        envelope = json.loads(qq_context.model_input(stored["run_id"], stored["text"]))
+        assert envelope["source"]["conversationId"] == peer and envelope["sender"]["qqId"] == "20002"
+        assert envelope["messageId"] == message_id and envelope["body"].strip()
+        if kind == "text" and not group:  # Private plain-text transport carries the body directly.
+            assert envelope["body"] == "fixture text"
+            continue
+        assert [part["type"] for part in envelope["parts"]] == [kind], (native_type, kind)
+        part = envelope["parts"][0]
+        if kind in {"image", "file", "audio", "video", "face", "sticker", "animation"}:
+            attachment, = envelope["attachments"]
+            assert (attachment["messageId"], attachment["elementId"]) == (message_id, element_id)
+            assert attachment["kind"] == (kind if kind in {"file", "audio", "video"} else "image")
+        if kind in preview_kinds or native_type == 23:
+            assert part["text"] == f"fixture {kind}" and part["text"] in envelope["body"]
+            assert "hidden-field" not in str(envelope)
+        if not payload or kind in {"system", "payment"}:
+            assert part["nativeType"] == native_type and part["contentStatus"] == "unavailable"
+        if kind == "mention":
+            assert part["qqId"] == "40004"
+        if kind == "link":
+            assert part["url"] == "https://example.org/"
+        if kind == "quote":
+            assert envelope["quote"]["messageId"] == "89999"
+        if kind == "markdown":
+            assert part["text"] == "**fixture**"
+
 def test_group_reply_setting_gates_native_delivery(monkeypatch, request, tmp_path):
     """Exercise native events through the normal worker, including its outbound receipts."""
     import threading
@@ -606,3 +686,127 @@ def test_title_settings_resolve_only_persisted_names_without_boot(title_qq_clien
     assert coordinator.runtime.host.request('channels.health', {'pluginId':'momo-qq'})['status'] != 'connected'
     assert client.post(QQ_ENDPOINT+'/names', json=body).json() == named.json()
     assert client.get('/api/meeting').json()['activation'] == 'dormant'
+
+
+def test_favorite_sticker_collect_list_and_send_from_qq_turns(full_chain, monkeypatch):
+    from app.services import vision
+    monkeypatch.setattr(vision, 'enabled', lambda *a, **k: True)
+    core, trace = full_chain
+    social.put('qq', {'permissions':{'proactive':False}})
+    core.configure_host_plugins([])
+    account = social._account('qq')
+    sticker_ids = []
+    for peer in ('20002', 'group:30003'):
+        audience = social._audience(account, peer)
+        item = core.enqueue('qq', account['accountId'], 'sticker-in', 'This sticker!',
+                            peer_id=peer, sender_id='20002', self_id='10001', audience=audience,
+                            policy_revision=account['policyRevision'])
+        with checkpoint.audience_scope(audience), core.run(item['run_id'], 'qq', account_id=account['accountId']):
+            token = coordinator.current_run.set(item['run_id'])
+            def call(name, **args):
+                return json.loads(capability.run_call({
+                    'id':'fixture-'+name, 'type':'function',
+                    'function':{'name':name,'arguments':json.dumps(args)},
+                })['content'])
+            try:
+                tools = {row['function']['name'] for row in social_tools.declarations(source='qq')}
+                assert tools == {'qq_read', 'qq_manage', 'qq_send'}
+                if not sticker_ids:
+                    saved = call('qq_manage', operation='collect_sticker', peerId=peer, messageId='90011', elementId='71001')
+                    assert saved['ok'] and saved['result']['status'] == 'saved', saved
+                    sticker_ids.append(saved['result']['stickerId'])
+                page = call('qq_read', operation='favorite_stickers', limit=1)
+                assert page['ok'], page
+                assert [row['stickerId'] for row in page['result']['stickers']] == sticker_ids
+                with vision.sticker_preview_scope({}):
+                    preview = call('qq_read', operation='sticker_preview', stickerId=sticker_ids[0])
+                    assert preview['ok'] and preview['result']['previewStatus']=='ready', preview
+                    assert 'base64' not in json.dumps(preview)
+                    parts = vision.sticker_preview_parts([preview['result']['previewId']])
+                    request = vision.materialize([{'role':'user','content':parts}], {}, audience)
+                    assert request[0]['content'][-1]['image_url']['url'].startswith('data:image/jpeg;base64,')
+                sent = call('qq_send', peerId=peer, parts=[{'type':'sticker', 'stickerId':sticker_ids[0]}])
+                assert sent['ok'] and sent['receipt']['deliveryStatus'] == 'provider_accepted', sent
+                assert sent['receipt']['externalMessageId']
+                other_peer = 'group:30003' if peer == '20002' else '20002'
+                assert not call('qq_send', peerId=other_peer,
+                                parts=[{'type':'sticker','stickerId':sticker_ids[0]}])['ok']
+            finally:
+                coordinator.current_run.reset(token)
+    calls = [json.loads(line) for line in trace.read_text().splitlines()]
+    md5, = [row['md5'] for row in calls if row['method'] == 'addFavEmoji']
+    assert [(row['chatType'], row['stickerHashes']) for row in calls if row['method']=='sendMsg'] == [
+        (1, [md5]), (2, [md5]),
+    ]
+
+
+def test_qq_send_files_and_voice_roundtrip_through_declared_message_parts(monkeypatch, request):
+    """The SDK emulator echoes only bytes submitted via native sendMsg."""
+    import hashlib
+    import io
+    import math
+    import struct
+    import wave
+
+    from PIL import Image
+
+    monkeypatch.setenv('QQ_FIXTURE_MEDIA_LOOPBACK', '1')
+    core, trace = request.getfixturevalue('full_chain')
+    peer = '20002'
+    wav = io.BytesIO()
+    with wave.open(wav, 'wb') as handle:
+        handle.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
+        handle.writeframes(b''.join(struct.pack('<h', round(8000*math.sin(2*math.pi*440*i/16000))) for i in range(16000)))
+    picture = io.BytesIO()
+    Image.new('RGB', (12, 8), '#41ae59').save(picture, 'PNG')
+    # Reproducible two-frame MPEG-4 video with a color chart.
+    video = (Path(__file__).parent/'fixtures/qq-color-pattern.mp4').read_bytes()
+    assert b'ftyp' in video[:32] and b'mdat' in video and b'moov' in video
+    for name, mime, payload, native_type in [
+        ('note.txt', 'text/plain', '材料清单'.encode(), 3),
+        ('photo.png', 'image/png', picture.getvalue(), 2),
+        ('sound.wav', 'audio/wav', wav.getvalue(), 3),
+        ('clip.mp4', 'video/mp4', video, 3),
+    ]:
+        upload = social_media.store(name, mime, payload)
+        result = success(core, 'qq_send', {'peerId':peer,'parts':[{'type':'attachment','mediaId':upload['mediaId']}]})
+        assert result['receipt']['deliveryStatus']=='provider_accepted'
+        send = [json.loads(line) for line in trace.read_text().splitlines() if '"sendMsg"' in line][-1]
+        assert send['elementTypes'] == [native_type]
+        assert send['payloadHashes'] == [hashlib.sha256(payload).hexdigest()]
+        fetched = success(core, 'qq_read', {'operation':'attachment','peerId':peer,'messageId':'90021','elementId':'72001'})['result']
+        assert base64.b64decode(social_media.payload(fetched['mediaId'])['dataBase64']) == payload
+    video_history = success(core, 'qq_read', {'operation':'message','peerId':peer,'messageId':'90022'})['result']['messages']
+    assert [part['type'] for part in video_history[0]['parts']] == ['video']
+    assert [ref['kind'] for ref in video_history[0]['attachments']] == ['video']
+    video_fetch = success(core, 'qq_read', {'operation':'attachment','peerId':peer,'messageId':'90022','elementId':'72001'})['result']
+    assert base64.b64decode(social_media.payload(video_fetch['mediaId'])['dataBase64']) == video
+    from app.services import dialogue_input
+    video_message = core.enqueue('qq','qq-main','90022','[QQ视频]',peer_id=peer,self_id='10001',sender_id=peer,
+                                 attachments=[{'kind':'video','messageId':'90022','elementId':'72001'}])
+    projected_video = dialogue_input.from_inbox(core, video_message)
+    assert not projected_video.images and any('video attachment' in note for note in projected_video.notes)
+
+    voice = social_media.store('voice.wav','audio/wav',wav.getvalue())
+    sent = success(core, 'qq_send', {'peerId':peer,'parts':[{'type':'voice','mediaId':voice['mediaId']}]})
+    assert sent['receipt']['deliveryStatus']=='provider_accepted'
+    send = [json.loads(line) for line in trace.read_text().splitlines() if '"sendMsg"' in line][-1]
+    assert send['elementTypes'] == [4]
+    incoming = fetch_echoed_voice(core, peer)
+    assert incoming['mime'] == 'audio/x-momo-pcm16'
+    pcm = base64.b64decode(incoming['dataBase64'])
+    assert 30000 <= len(pcm) <= 34000 and max(v[0] for v in struct.iter_unpack('<h',pcm)) > 1000
+
+
+def fetch_echoed_voice(core, peer):
+    account = social._account('qq')
+    audience = social._audience(account, peer)
+    item = core.enqueue('qq',account['accountId'],'90021','[QQ语音]',peer_id=peer,sender_id=peer,
+                        self_id='10001',audience=audience,policy_revision=account['policyRevision'],
+                        attachments=[{'kind':'audio','elementId':'72001','messageId':'90021'}])
+    with checkpoint.audience_scope(audience), core.run(item['run_id'],'qq',account_id=account['accountId']):
+        token=coordinator.current_run.set(item['run_id'])
+        try:
+            return core.social_action('media.incoming',{'peerId':peer,'messageId':'90021','elementId':'72001'})['result']
+        finally:
+            coordinator.current_run.reset(token)

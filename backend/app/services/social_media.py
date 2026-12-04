@@ -14,7 +14,7 @@ from .social import social, SocialError
 
 MAX_BYTES=8*1024*1024
 MAX_TOTAL=64*1024*1024
-MIMES={'image/png','image/jpeg','image/webp','audio/wav','audio/x-wav','audio/mpeg','audio/ogg','video/mp4','application/pdf','text/plain','application/octet-stream'}
+MIMES={'image/png','image/jpeg','image/webp','image/gif','audio/wav','audio/x-wav','audio/mpeg','audio/ogg','video/mp4','application/pdf','text/plain','application/octet-stream'}
 lock=threading.RLock()
 
 def binding():
