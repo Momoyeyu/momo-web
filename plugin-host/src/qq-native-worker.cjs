@@ -605,9 +605,26 @@ function createNativeWorker({ api, dataRoot, send, emojiDir, now = Date.now, onI
     };
     let uid = await get();
     if (!isUid(uid) && typeof session.getBuddyService().getBuddyListV2 === 'function') {
-      await session.getBuddyService().getBuddyListV2('0', true, 0);
+      const buddies = await session.getBuddyService().getBuddyListV2('0', true, 0);
       requireConnection();
       uid = await get();
+      // Some native account stores can enumerate friends before the UIN-to-UID
+      // index is ready. Invert only the provider's authenticated friend rows.
+      const rows = buddies?.data;
+      if (!isUid(uid) && Array.isArray(rows) && rows.length <= 1000) {
+        const candidates = [...new Set(rows.flatMap(row =>
+          Array.isArray(row?.buddyUids) ? row.buddyUids.filter(isUid) : []
+        ))];
+        if (candidates.length > 10000) throw issue('INBOX_CAPACITY');
+        for (let index = 0; index < candidates.length; index += 200) {
+          const batch = candidates.slice(index, index + 200);
+          const result = await session.getUixConvertService().getUin(batch);
+          requireConnection();
+          if (!(result?.uinInfo instanceof Map)) throw issue('PROVIDER_REJECTED');
+          uid = batch.find(candidate => String(result.uinInfo.get(candidate) ?? '') === peerId);
+          if (uid) break;
+        }
+      }
     }
     if (!isUid(uid) || uid === self.uid) {
       diagnostic('contact_lookup', 1);
