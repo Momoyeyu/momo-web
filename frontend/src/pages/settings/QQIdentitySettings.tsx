@@ -6,7 +6,7 @@ import Select from '../../ui/Select';
 
 const qqNumber=/^[1-9][0-9]{4,11}$/;
 
-export function QQOwnerBinding({account,active,onVerified}:{account:SocialAccount;active:boolean;onVerified:(account:SocialAccount)=>void}) {
+export function QQOwnerBinding({account,active,onOwnerChanged}:{account:SocialAccount;active:boolean;onOwnerChanged:(id:string|undefined)=>void}) {
   const t=useT();
   const [number,setNumber]=useState(account.ownerPeerId??'');
   const [challenge,setChallenge]=useState<{code:string;expiresAt:number;peer:string}|null>(null);
@@ -22,7 +22,7 @@ export function QQOwnerBinding({account,active,onVerified}:{account:SocialAccoun
         if(controller.signal.aborted)return;
         if(result.ownerPeerId===challenge.peer){
           setChallenge(null);
-          onVerified({...account,ownerPeerId:challenge.peer});
+          onOwnerChanged(challenge.peer);
           return;
         }
       } catch {
@@ -37,7 +37,7 @@ export function QQOwnerBinding({account,active,onVerified}:{account:SocialAccoun
     };
     void poll();
     return()=>{controller.abort();clearTimeout(timer);};
-  },[active,challenge,account,onVerified]);
+  },[active,challenge,onOwnerChanged]);
 
   const submit=async()=>{
     if(!ready||status==='waiting'||number.trim()===account.ownerPeerId)return;
@@ -46,7 +46,7 @@ export function QQOwnerBinding({account,active,onVerified}:{account:SocialAccoun
     try {
       const result=await ownerChallenge('qq',number.trim());
       setChallenge({code:result.challenge,expiresAt:Number(result.expiresAt)*1000,peer:number.trim()});
-      onVerified({...account,ownerPeerId:undefined});
+      onOwnerChanged(undefined);
       setStatus('idle');
     } catch {
       setStatus('error');

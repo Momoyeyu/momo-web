@@ -111,7 +111,7 @@
 .social-media-size { color:var(--text-faint);font-size:11px;flex:none; }
 
 .qq-identity-form { display:grid; gap:10px; min-width:0; }
-.qq-identity-form label,.qq-profile-fields span { display:block; color:var(--text-dim); font-size:13px; }
+.qq-identity-form label,.qq-profile-fields > div > span { display:block; color:var(--text-dim); font-size:13px; }
 .qq-identity-form:has(#qq-owner-number) { border-top:1px solid var(--line); margin-top:14px; padding-top:16px; }
 .qq-binding-code { display:grid; gap:8px; border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
 .qq-binding-code p { color:var(--text-dim); font-size:13px; margin:0; }
