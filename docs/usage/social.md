@@ -32,6 +32,8 @@
 | 群聊主动回复 | 默认关闭，只在群成员通过 QQ 的 @ 功能点名 momo 时回复。开启后，momo 也可以接与自己有关的话 |
 | 群管理 | 在指定群且 QQ 账号确有管理角色时，改群名、禁言/解禁成员、设置全体禁言或移除指定成员；不包括解散群或资金操作 |
 
+普通转发会按 QQ 原样发送所选的一条消息，合并转发则把所选消息整理成一条聊天记录。收到 QQ 消息时，momo 可以在当前会话内转发。本地对话可明确指定另一来源会话和接收对象。来源须允许读取，目标须允许主动发送，群来源也会核对原发件人的权限。
+
 联系人姓名优先显示该 QQ 账号的好友备注。主人可在 momo 本地对话里要求修改或清空普通备注名。手机 QQ「修改备注」里的公司、多条电话和描述是主人为特定好友填写的私有信息，当前版本只能在 QQ 客户端中维护。对方资料卡展示的公司、电话和个人说明属于对方自己的公开资料。
 
 固定 macOS QQ 6.9.95（48517）的好友接口支持按 UID 读写备注名。我们核对的 QQNT 好友接口及 OneBot 适配器均未提供上述三个私有字段的读写合同。另一开源客户端 WeQ 也单独注明了这个范围。 [QQNT 好友接口](https://github.com/CloverNT/NtKernelDts/blob/a4052c4862b00f3783c678bb31a3567c5fb707b2/services/NodeIKernelBuddyService.d.ts#L249) · [NapCat 好友备注](https://github.com/MingTianSang/NapCatQQ/blob/ba0a53dd372dbc4c4bfc83cf7132997459605210/packages/napcat-onebot/action/user/SetFriendRemark.ts) · [WeQ 联系人资料说明](https://weq-devs.github.io/WeqDocs/guide/contact-card.html)
