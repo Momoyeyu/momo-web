@@ -230,6 +230,10 @@ test('favorite sticker adapter uses the live group scope and only the host can s
   await assert.rejects(adapter.action('stickers.collect', {...source, scopePeerIds:['123456']}, {}), {code:'INPUT'});
   await assert.rejects(adapter.action('stickers.list', {peerId:'group:888888',limit:2}, {}), {code:'FORBIDDEN'});
 
+  for (const action of ['media.fetch', 'media.incoming']) {
+    await adapter.action(action, source, {replyMode:true});
+    assert.deepEqual(native.calls.find(call=>call.action === action).params, {...source, scopePeerIds:['456789']});
+  }
   const message = {peerId:source.peerId, parts:[{type:'sticker',stickerId:'a'.repeat(64)}]};
   await assert.rejects(adapter.action('message.send', message, {replyMode:false}), {code:'FORBIDDEN'});
   await adapter.action('message.send', message, {commandId:'reply-sticker',replyMode:true});

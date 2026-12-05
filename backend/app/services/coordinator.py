@@ -1190,10 +1190,16 @@ class Coordinator:
             native_args.update(social_media.payload(authorization['params']['mediaId'],audience=checkpoint.audience(),expected=authorization))
         if action == "message.send":
             parts = authorization["params"]["parts"]
-            if parts[0]["type"] in {"attachment", "voice"}:
+            if parts[0]["type"] in {"attachment", "voice", "video"}:
                 part = parts[0]
                 media = social_media.payload(part["mediaId"], audience=checkpoint.audience(), expected=authorization)
-                native_args["parts"] = [{"type": "voice", "dataBase64": media["dataBase64"]}] if part["type"] == "voice" else [{"type": "attachment", **media}]
+                if part["type"] == "video":
+                    from .qq_video import pack_video
+                    native_args["parts"] = [pack_video(media)]
+                elif part["type"] == "voice":
+                    native_args["parts"] = [{"type": "voice", "dataBase64": media["dataBase64"]}]
+                else:
+                    native_args["parts"] = [{"type": "attachment", **media}]
         result = self.command('channels.action',{
             'pluginId':authorization['pluginId'],'accountId':authorization['accountId'],
             'policyRevision':authorization['policyRevision'],'peerId':authorization.get('peerId'),'selfId':authorization['expectedSelfId'],
@@ -1204,8 +1210,13 @@ class Coordinator:
             if action not in QQ_MUTATIONS and (not self.valid_run(run_id) or self.focus or self.phone_paused or self.interrupt_hold and not local or self.epoch != run_epoch or checkpoint.generation() != run_generation):
                 raise CoordinationError('QQ query result belongs to withdrawn attention')
             filtered = social.filter_action_result(authorization,result.get('result',{}))
-            if action == 'media.fetch':
-                filtered = social_media.store_result(filtered,audience=checkpoint.audience(),expected=authorization)
+        if action == 'media.fetch':
+            filtered = social_media.store_result(filtered,audience=checkpoint.audience(),expected=authorization)
+            with self.condition:
+                if not self.valid_run(run_id) or self.epoch != run_epoch or checkpoint.generation() != run_generation:
+                    raise CoordinationError('QQ attachment read belongs to withdrawn attention')
+                social.authorize_action(action, authorization['params'], audience=checkpoint.audience(),
+                                        account_id=authorization['accountId'], revision=authorization['policyRevision'], local_owner=local)
         if action == 'stickers.preview':
             from . import vision
             filtered = vision.prepare_sticker_preview(filtered, authorization)
@@ -1254,7 +1265,7 @@ class Coordinator:
                 payload["displayText"] = params.get("arguments", {}).get("text", "")
             if method == "channels.action" and params.get("action") == "message.send":
                 parts = params["authorizationArguments"]["parts"]
-                fallback = {"sticker":"[QQ表情包]", "attachment":"[QQ附件]", "voice":"[QQ语音]", "mention":"[QQ提及]", "quote":"[QQ引用]"}
+                fallback = {"sticker":"[QQ表情包]", "attachment":"[QQ附件]", "voice":"[QQ语音]", "mention":"[QQ提及]", "quote":"[QQ引用]", "forward":"[QQ聊天记录]", "video":"[QQ视频]"}
                 payload["displayText"] = "".join(
                     part["text"] if part["type"] == "text" else f"[QQ表情 #{part['faceId']}]"
                     if part["type"] == "face" else fallback[part["type"]] for part in parts

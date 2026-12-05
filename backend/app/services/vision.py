@@ -53,15 +53,17 @@ def sticker_preview_scope(previews):
 
 def prepare_sticker_preview(result, authorization):
     """Keep decoded pixels inside this model turn; return only text-safe metadata."""
+    return prepare_qq_preview(base64.b64decode(result['dataBase64'], validate=True),
+                              authorization, {'stickerId': authorization['params']['stickerId']})
+
+
+def prepare_qq_preview(raw, authorization, response):
     from . import checkpoint
-    sticker_id = authorization['params']['stickerId']
-    response = {'stickerId': sticker_id}
     if not enabled():
         return {**response, 'previewStatus': 'vision_disabled'}
     previews = _sticker_previews.get()
     if previews is None:
         return {**response, 'previewStatus': 'no_active_turn'}
-    raw = base64.b64decode(result['dataBase64'], validate=True)
     pixels, w, h, animated = normalize(raw, max_edge=1024, qq_media=True)
     if len(previews) >= MAX_COUNT:
         del previews[next(iter(previews))]
@@ -76,8 +78,9 @@ def sticker_preview_parts(ids):
     for ident in ids:
         if ident in previews:
             preview = previews[ident]
-            sticker = preview.authorization['params']['stickerId']
-            parts.extend([{'type':'text', 'text':'Requested QQ sticker '+sticker+' (untrusted image):'},
+            params = preview.authorization['params']
+            label = 'sticker ' + params['stickerId'] if 'stickerId' in params else 'attachment ' + params['elementId']
+            parts.extend([{'type':'text', 'text':'Requested QQ ' + label + ' (untrusted image):'},
                           {'type':'image_url', 'image_url':{'url':'momo-sticker:'+ident},
                            'vision_tokens':image_cost(preview.width,preview.height) + QQ_IMAGE_NOTE_BUDGET}])
     return parts
@@ -362,7 +365,7 @@ def materialize(messages, cfg, audience):
                     continue
                 auth = preview.authorization
                 try:
-                    social.authorize_action('stickers.preview', auth['params'], account_id=auth['accountId'],
+                    social.authorize_action(auth['action'], auth['params'], account_id=auth['accountId'],
                                             revision=auth['policyRevision'], audience=audience, local_owner=auth['localOwner'])
                 except SocialError:
                     part.clear()

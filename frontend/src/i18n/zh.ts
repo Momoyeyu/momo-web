@@ -362,6 +362,7 @@ export const zh = {
 
     "local": "本地模组",
     "import": "导入文件",
+    "update": "更新模组",
     "install": "安装模组",
     "remove": "卸载模组",
     "enabled": "已启用",

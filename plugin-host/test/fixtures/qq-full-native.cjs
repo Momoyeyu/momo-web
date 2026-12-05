@@ -28,7 +28,7 @@ const msg = {
   sendMsg(_unused, peer, elements) {
     const payloadHashes=[], stickerHashes=[];
     for (const element of elements) {
-      const file=element.picElement?.sourcePath ?? element.fileElement?.filePath ?? element.pttElement?.filePath;
+      const file=element.picElement?.sourcePath ?? element.fileElement?.filePath ?? element.pttElement?.filePath ?? element.videoElement?.filePath;
       if (!file) continue;
       const bytes=fs.readFileSync(file);
       payloadHashes.push(createHash('sha256').update(bytes).digest('hex'));
@@ -39,6 +39,7 @@ const msg = {
         const inbound=structuredClone(element); inbound.elementId='72001';
         if (inbound.picElement) delete inbound.picElement.sourcePath;
         if (inbound.fileElement) delete inbound.fileElement.filePath;
+        if (inbound.videoElement) { delete inbound.videoElement.filePath; delete inbound.videoElement.thumbPath; }
         if (inbound.pttElement) delete inbound.pttElement.filePath;
         loopback.set(peer.peerUid, {bytes,element:inbound});
       }
@@ -47,18 +48,37 @@ const msg = {
     queueMicrotask(()=>msgListener.onMsgInfoListUpdate([{...peer,senderUid:'u_self',sendStatus:2,msgId:'message-'+peer.guildId}]));
     return Promise.resolve({result:0});
   },
+  getMsgsBySeqList(peer, seqs) {
+    trace('getMsgsBySeqList',{peerUid:peer.peerUid});
+    const original={...peer,msgId:'90042',msgSeq:'42',senderUid:'u_peer',senderUin:'20002',
+      elements:[{elementType:1,textElement:{content:'Original by the quoted contact'}}]};
+    return {result:0,msgList:seqs.includes('42')?[{...original,msgSeq:'40'},original]:[]};
+  },
   getMsgsIncludeSelf(peer) {trace('getMsgsIncludeSelf',{peerUid:peer.peerUid});return {result:0,msgList:history(peer)};},
+  multiForwardMsgWithComment(rows,src,dst) {
+    trace('multiForwardMsgWithComment',{ids:rows.map(row=>row.msgId),samePeer:src.peerUid===dst.peerUid});
+    queueMicrotask(()=>msgListener.onMsgInfoListUpdate([{...dst,senderUid:'u_self',sendStatus:2,msgId:'90199'}]));
+    return {result:0};
+  },
+  getMultiMsg(peer,root,parent) {
+    trace('getMultiMsg',{same:root===parent});
+    if(root!=='90097'||parent!==root)return {result:1};
+    return {result:0,msgList:[{sendMemberName:'Excerpt',elements:[{elementType:1,textElement:{content:'Quoted fixture'}}]}]};
+  },
   getMsgsByMsgId(peer, ids) {
     trace('getMsgsByMsgId',{peerUid:peer.peerUid});
     let records=history(peer);
+    if (ids.includes('90097')) records=[...records,{...peer,msgId:'90097',senderUid:'u_peer',senderUin:'20002',
+      elements:[{elementType:16,elementId:'72097',multiForwardMsgElement:{resId:'fixture-forward'}}]}].filter(row=>ids.includes(row.msgId));
     if (ids.includes('90011')) records=[stickerRecord(peer)];
+    if (ids.includes('90031')) records=[{...peer, msgId:'90031', senderUid:'u_peer', senderUin:'20002',
+      elements:Array.from({length:260}, (_, i)=>({elementType:777,elementId:String(81000+i)}))}];
     if (ids.includes('90021')) {
       const echo=loopback.get(peer.peerUid);
       records=echo ? [{...peer,msgId:'90021',senderUid:'u_peer',senderUin:'20002',elements:[echo.element]}] : [];
     }
     if (ids.includes('90022')) {
-      // An incoming QQ-native short video carries a videoElement, even though
-      // momo's current outbound MP4 support submits a fileElement.
+      // Model the native download of an MP4 encoded as a video element.
       const media=loopback.get(peer.peerUid);
       if (media?.bytes.toString('ascii',4,8) !== 'ftyp') throw Error('Missing fixture video bytes');
       const videoElement={fileName:'clip.mp4',fileSize:String(media.bytes.length)};

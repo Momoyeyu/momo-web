@@ -360,6 +360,7 @@ export const ja: Dict = {
 
     "local": "ローカル Mod",
     "import": "ファイル読込",
+    "update": "Mod を更新",
     "install": "導入する",
     "remove": "削除する",
     "enabled": "有効",

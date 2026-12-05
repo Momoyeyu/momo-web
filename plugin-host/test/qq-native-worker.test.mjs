@@ -656,7 +656,7 @@ test('faces, stickers, unknown elements and mixed media are delivered as visible
  assert.equal(events[3].data.message[0].data.text,'before');
  assert.equal(events[3].data.message.at(-1).data.text,'after');
  assert.ok(events[3].data.message.some(part=>part.type==='image'));
- assert.deepEqual(events[2].data.message_parts,[{type:'unknown',nativeType:99,contentStatus:'unavailable'}]);
+ assert.deepEqual(events[2].data.message_parts,[{type:'unknown',nativeType:99,contentStatus:'unavailable',elementId:'unknown',partIndex:0}]);
  assert.deepEqual(events[3].data.message_parts.map(part=>part.type),['text','face','image','text']);
 });
 
@@ -729,6 +729,8 @@ test('QQ group triggers use typed native elements and retain the actual sender',
   assert.equal(actual.sender.remark, undefined, 'a nonfriend’s group record must not claim a friend remark');
   assert.equal(actual.reply_message_id, '210');
   assert.equal(actual.reply_sequence, '44');
+  assert.equal(actual.quoted_sender_id, '123456');
+  assert.equal(actual.quoted_sequence, '44');
 });
 
 
@@ -948,4 +950,59 @@ test('cloud favorite preview enforces provider origin, digest and real image dat
   await f.worker.request('onebot',{...preview,echo:'cloud-original'});
   const cloud=f.frames.find(x=>x.data?.echo==='cloud-original').data.data;
   assert.equal(cloud.mime,'image/gif');assert.deepEqual(Buffer.from(cloud.dataBase64,'base64'),bytes);
+});
+
+test('merged forwarding reads only the selected native envelope and merges actual conversation records', async () => {
+  const f = fixture();
+  await f.auth();
+  const envelope = inboundRecord({msgId:'201', senderUin:'654321', elements:[
+    {elementType:16,elementId:'401',multiForwardMsgElement:{resId:'local-reference'}}]});
+  const second = inboundRecord({msgId:'202', senderUin:'654321'});
+  f.msg.getMsgsByMsgId = (_peer, ids) => ({result:0,msgList:[envelope,second].filter(row=>ids.includes(row.msgId))});
+  const reads = [];
+  f.msg.getMultiMsg = (peer,root,parent) => {
+    reads.push([peer.peerUid,root,parent]);
+    return {result:0,msgList:[inboundRecord({msgId:'560',sendNickName:'Quoted sender'})]};
+  };
+  const action = async (action,params,echo) => {
+    await f.worker.request('onebot',{action,params,echo});
+    return f.frames.find(frame=>frame.event==='onebot'&&frame.data?.echo===echo)?.data;
+  };
+  const peek = await action('history.list',{peerId:'654321',messageId:'201',forwardElementId:'401'},'peek');
+  assert.deepEqual(reads,[['u_peer','201','201']]);
+  assert.equal(peek.data.messages[0].forwarded.items[0].text,'private-text');
+  assert.equal(peek.data.messages[0].forwarded.items[0].name,'Quoted sender');
+  await expectNativeRejected(f,{action:'history.list',echo:'bad-ref',params:{peerId:'654321',messageId:'202',forwardElementId:'401'}},'PEER_UNVERIFIED');
+  let submitted;
+  f.msg.multiForwardMsgWithComment = (rows,src,dst,comments,attrs) => {
+    submitted={rows,src,dst,comments,attrs}; return {result:0};
+  };
+  await action('message.send',{peerId:'654321',parts:[{type:'forward',messageIds:['202','201']}]},'forward');
+  assert.deepEqual(submitted.rows.map(row=>row.msgId),['202','201']);
+  assert.equal(submitted.src.peerUid,'u_peer'); assert.equal(submitted.dst.peerUid,'u_peer');
+  assert.equal(f.frames.some(frame=>frame.data?.echo==='forward'&&frame.event==='onebot'),false);
+  f.messages().onMsgInfoListUpdate([{guildId:submitted.dst.guildId,senderUid:'u_self',peerUid:'u_peer',chatType:1,sendStatus:2,msgId:'970'}]);
+  assert.equal(f.frames.find(frame=>frame.event==='onebot'&&frame.data?.echo==='forward')?.data.data.message_id,'970');
+  await expectNativeRejected(f,{action:'message.send',echo:'bad-forward',params:{peerId:'654321',parts:[{type:'forward',messageIds:['999']}]}},'PEER_UNVERIFIED');
+});
+
+test('native QQ video uses a video element with its scoped file and actual cover, both released on receipt', async t=>{
+  const fs=await import('node:fs'), os=await import('node:os'), path=await import('node:path');
+  const dataRoot=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'momo-video-test-')));
+  t.after(()=>fs.rmSync(dataRoot,{recursive:true,force:true}));
+  const f=fixture({dataRoot});await f.auth();
+  const mp4=Buffer.from('000000186674797069736f6d0000020069736f6d6d703431','hex');
+  const part={type:'video',name:'clip.mp4',mime:'video/mp4',duration:1,width:32,height:32,
+    dataBase64:mp4.toString('base64'),thumbBase64:'/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCLAGVxf//Z'};
+  await f.worker.request('onebot',{echo:'movie',action:'message.send',params:{peerId:'654321',parts:[part]}});
+  const call=f.calls.find(row=>row[0]==='send');
+  assert.ok(call);
+  const {elementType,videoElement}=call[3][0];
+  assert.equal(elementType,5);
+  assert.equal(videoElement.fileFormat,2);assert.equal(videoElement.fileTime,1);
+  assert.equal(videoElement.thumbWidth,8);
+  assert.deepEqual(fs.readFileSync(videoElement.thumbPath.get(0)),Buffer.from(part.thumbBase64,'base64'));
+  assert.deepEqual(fs.readFileSync(videoElement.filePath),mp4);
+  f.messages().onMsgInfoListUpdate([{guildId:call[2].guildId,senderUid:'u_self',peerUid:'u_peer',chatType:1,sendStatus:2,msgId:'890'}]);
+  assert.equal(fs.existsSync(videoElement.filePath),false);assert.equal(fs.existsSync(videoElement.thumbPath.get(0)),false);
 });

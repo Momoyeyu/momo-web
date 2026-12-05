@@ -360,6 +360,7 @@ export const en: Dict = {
 
     "local": "Local mods",
     "import": "Import file",
+    "update": "Update mod",
     "install": "Install mod",
     "remove": "Uninstall",
     "enabled": "Enabled",
