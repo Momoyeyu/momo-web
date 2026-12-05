@@ -445,6 +445,10 @@ def filter_action_result(store, authorization, result):
                     offset = bundle.get('nextOffset')
                     if type(offset) is int and offset == auth['params'].get('forwardOffset',0) + len(quotes) and quotes and offset <= 10000:
                         item['forwarded']['nextOffset'] = offset
+                status = row.get('nativeSendStatus')
+                if (clean['senderId'] == account['expectedSelfId'] and type(status) is int and 0 <= status <= 3):
+                    # This describes the history record; dispatch receipts are written only at send time.
+                    item['nativeSendStatus'] = status
                 if clean.get('time'):
                     notice = item.pop("handlingNotice")
                     item.update(time=clean["time"], handlingNotice=notice)

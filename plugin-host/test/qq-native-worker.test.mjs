@@ -754,6 +754,7 @@ test('QQ friend remark lookup uses the authenticated friend list while contact i
   await f.worker.request('onebot',{action:'contacts.get',echo:'exact-friend',params:{peerId:'654321'}});
   const reply=f.frames.find(frame=>frame.event==='onebot'&&frame.data?.echo==='exact-friend').data;
   assert.deepEqual(reply.data,{peerId:'654321',nickname:'',remark:'已存在的备注'});
+  f.buddy.getBuddyListV2 = async () => ({result:0,data:[{buddyUids:[]}]});
   await expectNativeRejected(f,{action:'contacts.remark',echo:'stranger-write',params:{peerId:'654321',remark:'试写'}},'PEER_UNVERIFIED');
 });
 
@@ -1005,4 +1006,97 @@ test('native QQ video uses a video element with its scoped file and actual cover
   assert.deepEqual(fs.readFileSync(videoElement.filePath),mp4);
   f.messages().onMsgInfoListUpdate([{guildId:call[2].guildId,senderUid:'u_self',peerUid:'u_peer',chatType:1,sendStatus:2,msgId:'890'}]);
   assert.equal(fs.existsSync(videoElement.filePath),false);assert.equal(fs.existsSync(videoElement.thumbPath.get(0)),false);
+});
+
+test('history exposes native send status only for records authored by the authenticated QQ', async () => {
+  const f=fixture(); await f.auth();
+  f.msg.getMsgsIncludeSelf=peer=>({result:0,msgList:[
+    ...[0,1,2,3,77].map((sendStatus,i)=>({...peer,msgId:String(700+i),senderUid:'u_self',senderUin:'123456',sendStatus,elements:[]})),
+    {...peer,msgId:'710',senderUid:'u_peer',senderUin:'654321',sendStatus:2,elements:[]},
+    {...peer,msgId:'711',senderUid:'u_peer',senderUin:'123456',sendStatus:2,elements:[]},
+  ]});
+  await f.worker.request('onebot',{action:'history.list',echo:'own-status',params:{peerId:'654321',limit:10}});
+  const rows=f.frames.find(x=>x.event==='onebot'&&x.data.echo==='own-status').data.data.messages;
+  assert.deepEqual(rows.map(row=>row.nativeSendStatus),[0,1,2,3,undefined,undefined,undefined]);
+});
+
+test('native private operations confirm an exact friend from the current roster when indexes are cold', async () => {
+  for (const action of ['send_private_msg', 'message.send']) {
+    const f = fixture();
+    await f.auth();
+    f.profile.getUidByUin = () => new Map();
+    f.buddy.isBuddy = () => false;
+    f.buddy.getBuddyListV2 = () => ({result:0, data:[{buddyUids:['u_peer']}]});
+    const params = action === 'message.send'
+      ? {peerId:'654321',parts:[{type:'face',faceId:14}]} : {user_id:'654321',message:'hello'};
+    await f.worker.request('onebot', {action,params,echo:action});
+    const send = f.calls.find(call=>call[0]==='send');
+    assert.equal(send?.[2].peerUid, 'u_peer');
+    f.messages().onMsgInfoListUpdate([{peerUid:'u_peer',senderUid:'u_self',guildId:send[2].guildId,sendStatus:2,msgId:'901'}]);
+    assert.equal(f.frames.find(frame=>frame.event==='onebot' && frame.data?.echo===action).data.data.message_id, '901');
+  }
+});
+
+test('cold roster membership is checked again before the native send', async () => {
+  const f = fixture();
+  await f.auth();
+  let member = true;
+  f.buddy.isBuddy = () => false;
+  f.buddy.getBuddyListV2 = () => ({result:0,data:[{buddyUids:member?['u_peer']:[]}]});
+  f.msg.generateMsgUniqueId = () => {member=false; return '901';};
+  await expectNativeRejected(f, {action:'message.send',echo:'removed-before-send',params:{
+    peerId:'654321',parts:[{type:'face',faceId:14}],
+  }}, 'PEER_UNVERIFIED');
+  assert.equal(member, false);
+  assert.equal(f.calls.some(call=>call[0]==='send'), false);
+});
+
+test('private inbound accepts a cold friend from the current native roster and then honors removal', async () => {
+  const f = fixture();
+  await f.auth();
+  f.buddy.isBuddy = () => false;
+  let member = true;
+  f.buddy.getBuddyListV2 = () => ({result:0,data:[{buddyUids:member?['u_peer']:[]}]});
+  f.messages().onRecvMsg([inboundRecord({senderUin:'654321',peerUin:'654321',msgId:'55'})]);
+  await new Promise(resolve=>setImmediate(resolve));
+  member = false;
+  f.messages().onRecvMsg([inboundRecord({senderUin:'654321',peerUin:'654321',msgId:'56'})]);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(inboundEvents(f).map(event=>event.data.message_id), ['55']);
+});
+
+test('scoped contact list uses the live buddy roster and exact numbers when profile indexes are cold', async () => {
+  const f=fixture(); await f.auth();
+  f.buddy.isBuddy=()=>false;
+  f.buddy.getBuddyListV2=()=>({result:0,data:[{buddyUids:['u_peer','u_other']}]});
+  f.profile.getUidByUin=()=>new Map();
+  f.profile.getCoreAndBaseInfo=()=>new Map();
+  f.uix.getUin=uids=>({uinInfo:new Map(uids.map(uid=>[uid,uid==='u_peer'?'654321':'555555']))});
+  f.buddy.getBuddyRemark=uids=>new Map(uids.map(uid=>[uid,uid==='u_peer'?'Known':'Other']));
+  await f.worker.request('onebot',{action:'contacts.list',echo:'scoped-cold-list',params:{scopePeerIds:['654321']}});
+  const result=f.frames.find(frame=>frame.event==='onebot' && frame.data?.echo==='scoped-cold-list');
+  assert.deepEqual(result.data.data.contacts,[{peerId:'654321',name:'',remark:'Known'}]);
+});
+
+
+test('QQ uploads use the image path allocated by the native media service', async t => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
+  const dataRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'momo-qq-upload-')));
+  t.after(() => fs.rmSync(dataRoot, {recursive:true, force:true}));
+  const f = fixture({dataRoot}); await f.auth();
+  let allocated;
+  f.msg.getRichMediaFilePathForGuild = request => {
+    assert.equal(request.elementType, 2);
+    assert.equal(request.elementSubType, 0);
+    const parent = path.join(dataRoot, 'account', 'nt_data', 'Pic', 'Ori');
+    fs.mkdirSync(parent, {recursive:true});
+    allocated = path.join(parent, request.md5HexStr + '.gif');
+    return allocated;
+  };
+  const dataBase64 = 'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+  await f.worker.request('onebot', {action:'media.send', echo:'native-cache', params:{peerId:'654321',name:'test.gif',mime:'image/gif',dataBase64}});
+  const picture = f.calls.find(row => row[0] === 'send')[3][0].picElement;
+  assert.equal(picture.sourcePath, allocated);
+  assert.equal(fs.readFileSync(allocated).toString('base64'), dataBase64);
+  assert.equal(picture.picType, 2000);
 });
