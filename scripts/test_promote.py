@@ -144,3 +144,14 @@ def test_demo_mod_and_its_source_are_in_the_promoted_fixture_path(pair):
     module.promote(source, target, "HEAD", bootstrap=True, apply=True)
     for name in ("evening-chimes.momomod", "make_evening_chimes.py"):
         assert (target / "app/docs/examples" / name).read_bytes() == (original / name).read_bytes()
+
+
+def test_shared_conversation_runtime_has_one_promoted_source(pair):
+    source, target = pair
+    (source / 'harness/src').mkdir(parents=True)
+    (source / 'harness/src/cli.ts').write_text('export {}')
+    (source / 'harness/package-lock.json').write_text('{}')
+    commit(source)
+    module.promote(source, target, 'HEAD', bootstrap=True, apply=True)
+    assert (target / 'app/harness/src/cli.ts').read_text() == 'export {}'
+    assert (target / 'app/harness/package-lock.json').read_text() == '{}'

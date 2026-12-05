@@ -22,11 +22,12 @@
 
 ## v3 Web / 插件宿主
 
-Web 仓路径为 `frontend/`、`backend/`、`plugin-host/`；以下配置在根 `.env.example`。默认用 `pnpm dev`，无需手填 token。
+Web 仓路径为 `frontend/`、`backend/`、`harness/`、`plugin-host/`；以下配置在根 `.env.example`。默认用 `pnpm dev`，无需手填 token。
 
 | 变量 | 用途 |
 | --- | --- |
 | MOMO_API_PORT / MOMO_WEB_PORT | 启动器本机端口，默认 7821 / 5173；占用则退出，不杀其他服务 |
+| MOMO_HARNESS_ENTRY | 开发时可指定已构建的 Node 会话入口，默认 `harness/dist/cli.mjs`。正式桌面包从只读资源加载。 |
 | MOMO_WEB_ORIGIN | 启动器选定的本机 HTTP 端口；鉴权 / CORS 仅接受该端口的 127.0.0.1 与 localhost，其他端口及外部来源拒绝 |
 | MOMO_NODE | 仅开发覆盖 Node 可执行文件；正式包强制使用随包 runtime，不依赖系统 PATH |
 | MOMO_PLUGIN_HOST | 仅开发覆盖私有宿主入口；正式包固定随包代码 |

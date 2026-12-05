@@ -44,6 +44,8 @@ function launch(command,args,cwd,env) {
 try {
   if (!existsSync(python) || !existsSync(path.join(root,'frontend/node_modules/vite/bin/vite.js')))
     throw Error('Install locked dependencies first: cd backend && uv sync --frozen; cd ../frontend && pnpm install --frozen-lockfile');
+  const harnessEntry = process.env.MOMO_HARNESS_ENTRY || path.join(root, 'harness/dist/cli.mjs');
+  if (!existsSync(harnessEntry)) throw Error('Build the conversation runtime with npm --prefix harness ci --ignore-scripts and npm --prefix harness run build');
   if (!existsSync(path.join(resources,'resource-manifest.json')) || !existsSync(path.join(root,'frontend/public/live2d/live2dcubismcore.min.js')))
     throw Error('Offline resources missing. Run the documented prepare-models.py and prepare-core.py before starting. Runtime never downloads models.');
   await unused(apiPort); await unused(webPort);

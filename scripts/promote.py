@@ -15,6 +15,7 @@ PREFIXES = {
     "frontend/": "app/frontend/",
     "backend/": "app/backend/",
     "plugin-host/": "app/plugin-host/",
+    "harness/": "app/harness/",
 }
 FILES = {
     f"scripts/{name}": f"app/scripts/{name}"

@@ -10,7 +10,7 @@ momo 是一个逐渐熟悉你的 AI 伙伴。这是 v3 的 Web 体验迭代仓�
 
 - **同一个 momo**：只有一段持续关系，聊天自动保存，可以回顾历史、管理记忆和导出整份备份。
 - **启动同一个 momo**：在标题点击“启动 / Boot”进入 chat，momo 才激活。设置 / 历史保持这次激活，回到标题才停用；多窗口由服务端租约协调。
-- **对话与手机共享注意力**：可以请她处理消息、叫停或开启“专注对话”。Python 保留唯一大脑，Node 宿主管理常驻连接和可撤销执行。
+- **对话与手机共享注意力**：可以请她处理消息、叫停或开启“专注对话”。主会话、手机与游戏共用 Pi 会话内核。领域服务记录注意力与投递，插件宿主管理连接和可撤销执行。
 - **贯通式设置**：七个章节位于同一份设置文档。中、英、日三个版本共用操作列，背景网格随滚动旋转。
 - **桌面与浏览器**：桌宠、桌面和浏览器操作由核心提供。macOS 版在「设置 → 操作」控制桌面、浏览器访问和系统授权。
 - **可选模组**：在「设置 → 定制 → 管理模组」打开模组库。从「获取模组」安装 QQ 或 Minecraft。已安装列表可启停模组，齿轮直接打开配置。官方包由独立的 momo-plugin 仓库发布，momo 校验签名后通过自己的运行宿主加载。QQ 复用本机兼容的 QQ 客户端资源。Minecraft 使用现有 Java 1.21.1 / Fabric 客户端和玩家账号。可从本地导入背景、音乐内容包。[官方包与平台要求](https://github.com/Momoyeyu/momo-plugin/releases/tag/v1.0.0) · [示例音乐包](docs/examples/evening-chimes.momomod)
@@ -26,6 +26,7 @@ momo 是一个逐渐熟悉你的 AI 伙伴。这是 v3 的 Web 体验迭代仓�
 cd backend && uv sync --frozen && cd ..
 cd frontend && pnpm install --frozen-lockfile && cd ..
 cd plugin-host && npm ci && cd ..
+cd harness && npm ci --ignore-scripts && npm run build && cd ..
 python3 scripts/prepare-core.py
 python3 scripts/prepare-models.py /absolute/path/to/momo-resources.zip
 pnpm dev
